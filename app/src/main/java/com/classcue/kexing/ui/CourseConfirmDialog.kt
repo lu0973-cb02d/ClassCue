@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
@@ -86,6 +87,7 @@ internal fun CourseConfirmDialog(
                     selected = custom.isBlank() && selected.isEmpty(),
                     onSelect = { selected = ""; custom = "" }
                 )
+                Spacer(Modifier.height(Spacing.sm))
                 OutlinedTextField(
                     value = custom,
                     onValueChange = { custom = it.take(60) },
@@ -103,7 +105,11 @@ internal fun CourseConfirmDialog(
 @Composable
 private fun OptionRow(label: String, note: String?, selected: Boolean, onSelect: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().selectable(selected = selected, onClick = onSelect, role = Role.RadioButton),
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .selectable(selected = selected, onClick = onSelect, role = Role.RadioButton)
+            .padding(vertical = Spacing.xs),
         verticalAlignment = Alignment.CenterVertically
     ) {
         RadioButton(selected = selected, onClick = null)

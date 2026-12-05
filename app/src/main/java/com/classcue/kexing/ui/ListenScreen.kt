@@ -4,7 +4,6 @@ package com.classcue.kexing.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -17,8 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddAlert
@@ -26,13 +23,12 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Notifications
-import androidx.compose.material.icons.rounded.PauseCircle
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.StopCircle
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -53,8 +49,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.classcue.kexing.engine.InterruptedSession
 import com.classcue.kexing.model.Timetable
@@ -211,7 +207,7 @@ internal fun ListenScreen(
                 onClick = if (isActive) onStop else requestStart,
                 enabled = !isStopping,
                 modifier = Modifier.fillMaxWidth().height(56.dp),
-                shape = RoundedCornerShape(18.dp)
+                shape = MaterialTheme.shapes.medium
             ) {
                 Icon(if (isActive) Icons.Rounded.StopCircle else Icons.Rounded.Mic, null)
                 Spacer(Modifier.width(10.dp))
@@ -325,49 +321,60 @@ internal fun ListenScreen(
 @Composable
 internal fun StatusCard(session: SessionState, now: Long) {
     val active = session.startedAt != null && session.phase != SessionPhase.STOPPED
-    val container = when (session.phase) {
-        SessionPhase.LISTENING -> MaterialTheme.colorScheme.primaryContainer
-        SessionPhase.ERROR -> MaterialTheme.colorScheme.errorContainer
-        else -> MaterialTheme.colorScheme.surfaceContainer
+    val tone = when (session.phase) {
+        SessionPhase.LISTENING -> Tone.INFO
+        SessionPhase.ERROR -> Tone.DANGER
+        SessionPhase.STARTING, SessionPhase.STOPPING -> Tone.WARNING
+        SessionPhase.STOPPED -> Tone.NEUTRAL
     }
-    Card(colors = CardDefaults.cardColors(containerColor = container), shape = RoundedCornerShape(24.dp)) {
+    val (container, content) = toneColors(tone)
+    Card(
+        colors = CardDefaults.cardColors(containerColor = container, contentColor = content),
+        shape = MaterialTheme.shapes.large
+    ) {
         Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(
-                Modifier.size(76.dp).clip(CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    if (active) Icons.Rounded.GraphicEq else Icons.Rounded.PauseCircle,
-                    contentDescription = null,
-                    modifier = Modifier.size(48.dp),
-                    tint = if (session.phase == SessionPhase.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-                )
-            }
-            Spacer(Modifier.height(10.dp))
+            Icon(
+                when (session.phase) {
+                    SessionPhase.STOPPED -> Icons.Rounded.Mic
+                    SessionPhase.ERROR -> Icons.Rounded.Warning
+                    else -> Icons.Rounded.GraphicEq
+                },
+                contentDescription = null,
+                modifier = Modifier.size(40.dp),
+                tint = content
+            )
+            Spacer(Modifier.height(Spacing.sm))
             Text(
                 when (session.phase) {
-                    SessionPhase.STOPPED -> "课醒已就绪"
+                    SessionPhase.STOPPED -> "准备好了"
                     SessionPhase.STARTING -> "正在启动"
                     SessionPhase.LISTENING -> "正在听课"
                     SessionPhase.ERROR -> "部分功能需要恢复"
                     SessionPhase.STOPPING -> "正在收尾"
                 },
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold
+                style = MaterialTheme.typography.headlineSmall
             )
-            Spacer(Modifier.height(4.dp))
-            Text(session.statusText, style = MaterialTheme.typography.bodyMedium)
+            val detail = session.statusText.takeUnless { it == "正在听课 · 离线转写已就绪 · 原始录音已开启" || it.isBlank() }
+            if (detail != null) {
+                Spacer(Modifier.height(Spacing.xs))
+                Text(detail, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+            }
             if (active) {
-                Spacer(Modifier.height(14.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AssistChip(onClick = {}, label = { Text(formatDuration(now - requireNotNull(session.startedAt))) }, leadingIcon = { Icon(Icons.Rounded.GraphicEq, null) })
-                    AssistChip(onClick = {}, label = { Text(formatBytes(session.recordingBytes)) }, leadingIcon = { Icon(Icons.Rounded.Save, null) })
-                    AssistChip(onClick = {}, label = { Text("原声 ${session.inputLevel}%") }, leadingIcon = { Icon(Icons.Rounded.Mic, null) })
+                Spacer(Modifier.height(Spacing.md))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+                ) {
+                    val elapsed = formatDuration(now - requireNotNull(session.startedAt))
+                    StatusBadge(elapsed, Icons.Rounded.Timer, Tone.NEUTRAL, description = "已听课 $elapsed")
+                    StatusBadge(formatBytes(session.recordingBytes), Icons.Rounded.Save, Tone.NEUTRAL, description = "录音大小 ${formatBytes(session.recordingBytes)}")
+                    StatusBadge("音量 ${session.inputLevel}%", Icons.Rounded.Mic, Tone.NEUTRAL, description = "麦克风音量 ${session.inputLevel}%")
                     if (session.appliedInputGainDb > 0.1) {
-                        AssistChip(
-                            onClick = {},
-                            label = { Text("识别 ${session.enhancedInputLevel}% · +${session.appliedInputGainDb.roundToInt()} dB") },
-                            leadingIcon = { Icon(Icons.Rounded.AutoAwesome, null) }
+                        StatusBadge(
+                            "增强 +${session.appliedInputGainDb.roundToInt()} dB",
+                            Icons.Rounded.AutoAwesome,
+                            Tone.NEUTRAL,
+                            description = "远场增强 ${session.appliedInputGainDb.roundToInt()} 分贝，送入识别的音量 ${session.enhancedInputLevel}%"
                         )
                     }
                 }
@@ -387,18 +394,14 @@ internal fun InterruptedSessionCard(session: InterruptedSession, onDismiss: () -
         } else {
             append("没有找到可恢复的录音，")
         }
-        append("中断前确认的课堂文字都已保存在记录页。课醒不会在后台自动重新开始录音。")
+        append("中断前的课堂文字都在记录页。课醒不会自动重新开始听课。")
     }
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
-        Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Warning, null)
-                Spacer(Modifier.width(10.dp))
-                Text("上节课意外中断", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            }
-            Spacer(Modifier.height(6.dp))
-            Text(body, style = MaterialTheme.typography.bodyMedium)
-            TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) { Text("知道了") }
-        }
-    }
+    NoticeCard(
+        icon = Icons.Rounded.Warning,
+        title = "上节课意外中断",
+        body = body,
+        tone = Tone.WARNING,
+        actionLabel = "知道了",
+        onAction = onDismiss
+    )
 }

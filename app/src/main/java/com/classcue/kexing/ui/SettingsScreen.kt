@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BatterySaver
@@ -86,7 +85,7 @@ internal fun ModelPackCard(
         ModelDownloadPhase.INSTALLING
     )
     Card(
-        shape = RoundedCornerShape(16.dp),
+        shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
     ) {
         Column(Modifier.fillMaxWidth().padding(14.dp)) {
@@ -95,13 +94,15 @@ internal fun ModelPackCard(
                     Text(title, fontWeight = FontWeight.SemiBold)
                     Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Text(
-                    modelPhaseLabel(state.phase),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (state.phase == ModelDownloadPhase.READY) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
+                Spacer(Modifier.width(Spacing.md))
+                StatusBadge(
+                    text = modelPhaseLabel(state.phase),
+                    tone = when {
+                        state.phase == ModelDownloadPhase.READY -> Tone.SUCCESS
+                        state.phase == ModelDownloadPhase.FAILED -> Tone.DANGER
+                        state.phase == ModelDownloadPhase.PAUSED -> Tone.WARNING
+                        active || state.phase == ModelDownloadPhase.DOWNLOADING -> Tone.INFO
+                        else -> Tone.NEUTRAL
                     }
                 )
             }
@@ -121,7 +122,7 @@ internal fun ModelPackCard(
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(6.dp))
                 Text(state.message, style = MaterialTheme.typography.bodySmall)
-            } else if (state.message.isNotBlank()) {
+            } else if (state.message.isNotBlank() && state.message != modelPhaseLabel(state.phase)) {
                 Spacer(Modifier.height(6.dp))
                 Text(
                     state.message,
@@ -455,7 +456,7 @@ internal fun SettingsScreen(
                     InfoCard(
                         Icons.Rounded.Warning,
                         "横幅通知可能被系统关闭",
-                        "请打开课堂提醒通道，并在 MagicOS 中允许横幅、锁屏和状态栏显示。",
+                        "请在系统通知设置里打开“课堂提醒”通道，并允许横幅、锁屏和状态栏显示。",
                         warning = true
                     )
                     Spacer(Modifier.height(10.dp))
@@ -656,7 +657,7 @@ internal fun SettingsScreen(
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "课醒会按 Android 实时通知规范请求显示顶部状态；MagicOS 是否呈现为灵动胶囊仍由系统决定。",
+                    "课醒会按 Android 实时通知规范请求在顶部显示听课状态；是否显示成胶囊样式由手机系统决定。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -712,7 +713,7 @@ internal fun AiProfileEditor(
     onDelete: () -> Unit
 ) {
     Card(
-        shape = RoundedCornerShape(16.dp),
+        shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
     ) {
         Column(Modifier.fillMaxWidth().padding(14.dp)) {

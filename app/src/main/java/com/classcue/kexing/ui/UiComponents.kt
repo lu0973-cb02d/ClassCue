@@ -2,6 +2,19 @@
 
 package com.classcue.kexing.ui
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -11,12 +24,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -37,43 +48,83 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/** A titled group of related content on a screen. */
 @Composable
-internal fun SectionCard(title: String, subtitle: String? = null, content: @Composable ColumnScope.() -> Unit) {
-    Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-        Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+internal fun SectionCard(
+    title: String,
+    subtitle: String? = null,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Card(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            contentColor = MaterialTheme.colorScheme.onSurface
+        )
+    ) {
+        Column(Modifier.fillMaxWidth().padding(Spacing.lg)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.semantics { heading() }
+            )
             if (!subtitle.isNullOrBlank()) {
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(Spacing.md))
             content()
         }
     }
 }
 
+/** A switch with its label; the whole row is one touch target and one TalkBack item. */
 @Composable
 internal fun SettingSwitchRow(title: String, subtitle: String, checked: Boolean, onChecked: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .clip(MaterialTheme.shapes.small)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onChecked)
+            .padding(vertical = Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.Medium)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+            if (subtitle.isNotBlank()) {
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
-        Spacer(Modifier.width(12.dp))
-        Switch(checked = checked, onCheckedChange = onChecked)
+        Spacer(Modifier.width(Spacing.md))
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
 
+/** A permission or system state; when it is missing and [onFix] is given, a fix button is shown. */
 @Composable
-internal fun PermissionRow(label: String, granted: Boolean) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+internal fun PermissionRow(label: String, granted: Boolean, onFix: (() -> Unit)? = null, fixLabel: String = "去开启") {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = Spacing.xs),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Icon(
             if (granted) Icons.Rounded.CheckCircle else Icons.Rounded.Warning,
             contentDescription = null,
-            tint = if (granted) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error
+            tint = if (granted) ClassCueColors.extra.success else MaterialTheme.colorScheme.error
         )
-        Spacer(Modifier.width(10.dp))
-        Text(label, modifier = Modifier.weight(1f))
-        Text(if (granted) "已允许" else "未允许", style = MaterialTheme.typography.labelMedium)
+        Spacer(Modifier.width(Spacing.md))
+        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        if (!granted && onFix != null) {
+            TextButton(onClick = onFix) { Text(fixLabel) }
+        } else {
+            Text(
+                if (granted) "已允许" else "未允许",
+                style = MaterialTheme.typography.labelLarge,
+                color = if (granted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
+            )
+        }
     }
 }
 
@@ -81,50 +132,143 @@ internal fun PermissionRow(label: String, granted: Boolean) {
 internal fun InfoRow(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String) {
     Row(verticalAlignment = Alignment.Top) {
         Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(Spacing.md))
         Text(text, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
+/** How strongly a card asks for attention. */
+internal enum class Tone { NEUTRAL, INFO, WARNING, DANGER, SUCCESS }
+
+/** Container and content colours for a [Tone]; always a readable pair. */
 @Composable
-internal fun InfoCard(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, body: String, warning: Boolean = false) {
-    val color = if (warning) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainer
-    Card(colors = CardDefaults.cardColors(containerColor = color), shape = RoundedCornerShape(18.dp)) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
-            Icon(icon, null, tint = if (warning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.width(12.dp))
-            Column {
-                Text(title, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(3.dp))
-                Text(body, style = MaterialTheme.typography.bodySmall)
+internal fun toneColors(tone: Tone): Pair<Color, Color> = when (tone) {
+    Tone.NEUTRAL -> MaterialTheme.colorScheme.surfaceContainer to MaterialTheme.colorScheme.onSurface
+    Tone.INFO -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
+    Tone.WARNING -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
+    Tone.DANGER -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
+    Tone.SUCCESS -> ClassCueColors.extra.successContainer to ClassCueColors.extra.onSuccessContainer
+}
+
+/** A short message with an icon; [action] adds a button at the end (e.g. "去设置"). */
+@Composable
+internal fun NoticeCard(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    body: String,
+    tone: Tone = Tone.NEUTRAL,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+    secondaryLabel: String? = null,
+    onSecondary: (() -> Unit)? = null
+) {
+    val (container, content) = toneColors(tone)
+    Card(
+        colors = CardDefaults.cardColors(containerColor = container, contentColor = content),
+        shape = MaterialTheme.shapes.medium
+    ) {
+        Column(Modifier.fillMaxWidth().padding(Spacing.lg)) {
+            Row(verticalAlignment = Alignment.Top) {
+                Icon(icon, null, tint = content)
+                Spacer(Modifier.width(Spacing.md))
+                Column(Modifier.weight(1f)) {
+                    Text(title, style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.height(2.dp))
+                    Text(body, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            if (actionLabel != null && onAction != null) {
+                Row(Modifier.fillMaxWidth().padding(top = Spacing.sm), horizontalArrangement = Arrangement.End) {
+                    if (secondaryLabel != null && onSecondary != null) {
+                        TextButton(
+                            onClick = onSecondary,
+                            colors = ButtonDefaults.textButtonColors(contentColor = content)
+                        ) { Text(secondaryLabel) }
+                        Spacer(Modifier.width(Spacing.xs))
+                    }
+                    FilledTonalButton(
+                        onClick = onAction,
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = content.copy(alpha = 0.12f),
+                            contentColor = content
+                        )
+                    ) { Text(actionLabel) }
+                }
             }
         }
     }
 }
 
 @Composable
+internal fun InfoCard(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, body: String, warning: Boolean = false) {
+    NoticeCard(icon = icon, title = title, body = body, tone = if (warning) Tone.DANGER else Tone.NEUTRAL)
+}
+
+@Composable
 internal fun EmptyCard(title: String, body: String) {
-    Card {
+    Card(
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+    ) {
         Column(Modifier.fillMaxWidth().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(Icons.Rounded.History, null, modifier = Modifier.size(42.dp), tint = MaterialTheme.colorScheme.outline)
-            Spacer(Modifier.height(10.dp))
-            Text(title, fontWeight = FontWeight.SemiBold)
-            Text(body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(Icons.Rounded.History, null, modifier = Modifier.size(40.dp), tint = MaterialTheme.colorScheme.outline)
+            Spacer(Modifier.height(Spacing.md))
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(
+                body,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}
+
+/**
+ * A small read-only label. Unlike AssistChip it is not a button, so it neither looks tappable
+ * nor swallows the click of the card it sits on.
+ */
+@Composable
+internal fun StatusBadge(
+    text: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    tone: Tone = Tone.NEUTRAL,
+    description: String? = null
+) {
+    val (container, content) = toneColors(tone)
+    Surface(
+        color = container,
+        contentColor = content,
+        shape = MaterialTheme.shapes.extraSmall,
+        modifier = if (description != null) Modifier.semantics(mergeDescendants = true) { contentDescription = description } else Modifier
+    ) {
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) {
+                Icon(icon, null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(text, style = BadgeTextStyle)
         }
     }
 }
 
 @Composable
 internal fun RiskLabel(risk: RiskLevel) {
-    val text = when (risk) { RiskLevel.HIGH -> "高优先级"; RiskLevel.MEDIUM -> "中优先级"; RiskLevel.LOW -> "一般" }
-    AssistChip(onClick = {}, label = { Text(text) })
+    val (text, tone) = when (risk) {
+        RiskLevel.HIGH -> "高优先级" to Tone.DANGER
+        RiskLevel.MEDIUM -> "中优先级" to Tone.WARNING
+        RiskLevel.LOW -> "一般" to Tone.NEUTRAL
+    }
+    StatusBadge(text, tone = tone)
 }
 
 @Composable
-internal fun riskContainer(risk: RiskLevel): Color = when (risk) {
-    RiskLevel.HIGH -> MaterialTheme.colorScheme.errorContainer
-    RiskLevel.MEDIUM -> MaterialTheme.colorScheme.tertiaryContainer
-    RiskLevel.LOW -> MaterialTheme.colorScheme.secondaryContainer
+internal fun riskContainer(risk: RiskLevel): Color = toneColors(riskTone(risk)).first
+
+internal fun riskTone(risk: RiskLevel): Tone = when (risk) {
+    RiskLevel.HIGH -> Tone.DANGER
+    RiskLevel.MEDIUM -> Tone.WARNING
+    RiskLevel.LOW -> Tone.INFO
 }
 
 internal fun cueTitle(type: CueType): String = when (type) {

@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -140,7 +139,7 @@ internal fun AiRetryDialog(
                             modifier = Modifier.onGloballyPositioned { coordinates ->
                                 tokenBounds[index] = coordinates.boundsInParent()
                             },
-                            shape = RoundedCornerShape(7.dp),
+                            shape = MaterialTheme.shapes.extraSmall,
                             color = if (selected) {
                                 MaterialTheme.colorScheme.primaryContainer
                             } else {

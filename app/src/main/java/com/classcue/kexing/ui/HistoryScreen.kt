@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -291,7 +290,7 @@ internal fun HistoryScreen(
         } else if (view == HistoryView.EVENTS) {
             if (events.isEmpty()) item { EmptyCard("还没有提醒记录", "检测到点名或提问后会保存在这里。") }
             items(events, key = { it.id }) { event ->
-                EventCard(event = event, canRetry = true, onRetry = { onRetryEvent(event) })
+                EventCard(event = event, canRetry = aiEnabled, onRetry = { onRetryEvent(event) })
             }
             if (events.isNotEmpty()) {
                 item {
@@ -343,7 +342,7 @@ internal fun HistoryScreen(
 
 @Composable
 internal fun TranscriptCard(record: TranscriptRecord) {
-    Card(shape = RoundedCornerShape(16.dp)) {
+    Card(shape = MaterialTheme.shapes.medium) {
         Column(Modifier.fillMaxWidth().padding(14.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("已确认", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
@@ -369,7 +368,7 @@ internal fun LessonSummaryCard(
 ) {
     val courseLabel = lesson.courseName.trim().ifEmpty { "未命名课程" }
     val durationMs = (lesson.endedAt - lesson.startedAt).coerceAtLeast(0L)
-    Card(shape = RoundedCornerShape(18.dp), modifier = Modifier.clickable(onClick = onOpen)) {
+    Card(shape = MaterialTheme.shapes.medium, modifier = Modifier.clickable(onClick = onOpen)) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -380,10 +379,10 @@ internal fun LessonSummaryCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                AssistChip(
-                    onClick = {},
-                    label = { Text("${lesson.transcriptCount} 条转写") },
-                    leadingIcon = { Icon(Icons.Rounded.GraphicEq, null, Modifier.size(16.dp)) }
+                StatusBadge(
+                    text = "${lesson.transcriptCount} 条",
+                    icon = Icons.Rounded.GraphicEq,
+                    description = "${lesson.transcriptCount} 条转写"
                 )
             }
             Spacer(Modifier.height(6.dp))
@@ -416,7 +415,7 @@ internal fun LessonSummaryCard(
 
 @Composable
 internal fun EventCard(event: HistoryEvent, canRetry: Boolean, onRetry: () -> Unit) {
-    Card(shape = RoundedCornerShape(18.dp)) {
+    Card(shape = MaterialTheme.shapes.medium) {
         Column(Modifier.padding(16.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(cueTitle(event.type), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
@@ -425,7 +424,7 @@ internal fun EventCard(event: HistoryEvent, canRetry: Boolean, onRetry: () -> Un
             Spacer(Modifier.height(6.dp))
             SelectionContainer { Text(event.transcript) }
             Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 RiskLabel(event.risk)
                 Text("置信度 ${(event.confidence * 100).roundToInt()}%", style = MaterialTheme.typography.labelMedium)
             }
@@ -462,7 +461,7 @@ internal fun RecordingCard(
     onShare: (File) -> Unit,
     onDelete: () -> Unit
 ) {
-    Card(shape = RoundedCornerShape(18.dp)) {
+    Card(shape = MaterialTheme.shapes.medium) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.GraphicEq, null, tint = MaterialTheme.colorScheme.primary)
@@ -531,7 +530,7 @@ private const val LEGACY_DAY_MS_UI = 86_400_000L
 @Composable
 private fun SearchHitCard(hit: SearchHit, query: String, onOpen: () -> Unit) {
     val isAlert = hit.kind == SearchHit.Kind.EVENT
-    Card(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen)) {
+    Card(shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen)) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -580,8 +579,8 @@ private fun highlight(text: String, query: String): AnnotatedString = buildAnnot
     append(text)
     if (query.isBlank()) return@buildAnnotatedString
     val style = SpanStyle(
-        background = MaterialTheme.colorScheme.tertiaryContainer,
-        color = MaterialTheme.colorScheme.onTertiaryContainer,
+        background = ClassCueColors.extra.highlight,
+        color = MaterialTheme.colorScheme.onSurface,
         fontWeight = FontWeight.SemiBold
     )
     var from = 0

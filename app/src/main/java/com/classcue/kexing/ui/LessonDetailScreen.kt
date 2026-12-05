@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -177,15 +176,18 @@ internal fun LessonDetailScreen(
                 } else if (items.isEmpty()) {
                     EmptyCard("这节课没有文字记录", "可能已被删除，或录音时没有识别到完整语句。")
                 } else if (player != null && recordingStart != null) {
+                    val exact = items.any { it is TimelineItem.Line && it.record.audioOffsetMs != null }
                     Text(
-                        "点任意一句，从它附近开始播放（位置按识别时间估算，会提前几秒）。",
+                        if (exact) "点任意一句，从这句开始播放。"
+                        else "点任意一句，从它附近开始播放（这节课录于 0.3.0 之前，位置按识别时间估算，可能提前几秒）。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
             items(items, key = { it.key }) { item ->
-                val offset = recordingStart?.let { item.createdAt - it }
+                val offset = (item as? TimelineItem.Line)?.record?.audioOffsetMs
+                    ?: recordingStart?.let { item.createdAt - it }
                 when (item) {
                     is TimelineItem.Line -> TimelineLine(
                         record = item.record,
@@ -210,7 +212,7 @@ private data class LessonLoad(val lesson: LessonArchive?, val done: Boolean)
 private fun PlayerBar(player: LessonPlayer) {
     Card(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        shape = RoundedCornerShape(18.dp),
+        shape = MaterialTheme.shapes.medium,
         // Not secondaryContainer: that is the Slider's inactive track colour and would hide it.
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
     ) {
@@ -244,10 +246,12 @@ private fun PlayerBar(player: LessonPlayer) {
 @Composable
 private fun TimelineLine(record: TranscriptRecord, offsetMs: Long?, highlighted: Boolean, onClick: () -> Unit) {
     Card(
-        shape = RoundedCornerShape(14.dp),
+        shape = MaterialTheme.shapes.small,
         colors = CardDefaults.cardColors(
-            containerColor = if (highlighted) MaterialTheme.colorScheme.tertiaryContainer
-            else MaterialTheme.colorScheme.surfaceContainerLow
+            containerColor = if (highlighted) MaterialTheme.colorScheme.primaryContainer
+            else MaterialTheme.colorScheme.surfaceContainerLow,
+            contentColor = if (highlighted) MaterialTheme.colorScheme.onPrimaryContainer
+            else MaterialTheme.colorScheme.onSurface
         ),
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
     ) {

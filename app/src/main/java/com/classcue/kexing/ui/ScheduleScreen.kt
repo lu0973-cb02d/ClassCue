@@ -14,11 +14,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -134,7 +134,7 @@ internal fun ScheduleScreen(
                     Icon(Icons.Rounded.CalendarMonth, null)
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        timetable.semesterStart?.let { "第 1 周：${formatLocalDate(it)}（点击修改）" }
+                        timetable.semesterStart?.let { "开学日期 ${formatLocalDate(it)} · 修改" }
                             ?: "设置开学日期（第 1 周）"
                     )
                 }
@@ -146,6 +146,11 @@ internal fun ScheduleScreen(
                     onChecked = { enabled -> onUpdate { it.copy(reminderEnabled = enabled) } }
                 )
                 if (timetable.reminderEnabled) {
+                    Text(
+                        "提前 ${timetable.reminderLeadMinutes} 分钟",
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.padding(top = Spacing.sm)
+                    )
                     Slider(
                         value = timetable.reminderLeadMinutes.toFloat(),
                         onValueChange = { value ->
@@ -225,7 +230,7 @@ internal fun ScheduleScreen(
                     )
                 },
                 modifier = Modifier.fillMaxWidth().height(52.dp),
-                shape = RoundedCornerShape(16.dp)
+                shape = MaterialTheme.shapes.medium
             ) {
                 Icon(Icons.Rounded.Add, null)
                 Spacer(Modifier.width(8.dp))
@@ -238,7 +243,7 @@ internal fun ScheduleScreen(
 @Composable
 private fun CourseSlotCard(slot: CourseSlot, onClick: () -> Unit) {
     Card(
-        shape = RoundedCornerShape(16.dp),
+        shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
     ) {
@@ -256,7 +261,8 @@ private fun CourseSlotCard(slot: CourseSlot, onClick: () -> Unit) {
                 )
                 if (slot.location.isNotBlank()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Place, null, Modifier.height(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Icon(Icons.Rounded.Place, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.width(Spacing.xs))
                         Text(slot.location, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -321,7 +327,8 @@ private fun CourseSlotDialog(
                 )
                 val suggestions = knownCourses.filter { it != slot.courseName.trim() }
                 if (suggestions.isNotEmpty()) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Spacer(Modifier.height(Spacing.xs))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                         suggestions.take(8).forEach { name ->
                             AssistChip(onClick = { slot = slot.copy(courseName = name) }, label = { Text(name) })
                         }
