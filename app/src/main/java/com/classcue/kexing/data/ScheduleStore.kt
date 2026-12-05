@@ -1,5 +1,6 @@
 package com.classcue.kexing.data
 
+import androidx.core.content.edit
 import android.content.Context
 import com.classcue.kexing.model.CourseSlot
 import com.classcue.kexing.model.Timetable
@@ -19,7 +20,7 @@ class ScheduleStore(context: Context) {
     @Synchronized
     fun update(transform: (Timetable) -> Timetable) {
         val value = transform(_timetable.value)
-        prefs.edit().putString(KEY, TimetableCodec.encode(value)).apply()
+        prefs.edit { putString(KEY, TimetableCodec.encode(value)) }
         _timetable.value = value
     }
 

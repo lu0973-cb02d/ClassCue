@@ -1,5 +1,6 @@
 package com.classcue.kexing.data
 
+import androidx.core.content.edit
 import android.content.Context
 import com.classcue.kexing.model.RecordingInfo
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -107,7 +108,7 @@ class RecordingRepository(private val context: Context) {
         group.wav?.let { removed = it.delete() && removed }
         group.compressed?.let {
             removed = it.delete() && removed
-            meta.edit().remove(it.name).apply()
+            meta.edit { remove(it.name) }
         }
         refresh()
         return removed
@@ -135,7 +136,7 @@ class RecordingRepository(private val context: Context) {
     fun compress(wav: File, deleteOriginal: Boolean, shouldContinue: () -> Boolean): Boolean {
         val output = files.compressedFileFor(wav)
         val durationMs = RecordingCompressor.compress(wav, output, shouldContinue)
-        meta.edit().putLong(output.name, durationMs).apply()
+        meta.edit { putLong(output.name, durationMs) }
         if (deleteOriginal) wav.delete()
         synchronized(this) { refresh() }
         return true

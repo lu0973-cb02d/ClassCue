@@ -1,5 +1,6 @@
 package com.classcue.kexing.data
 
+import androidx.core.content.edit
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -24,18 +25,18 @@ class SecretStore(context: Context) {
     @Synchronized
     fun setApiKey(profileId: String, value: String) {
         val key = storageKey(profileId)
-        val editor = prefs.edit()
-        if (value.isBlank()) editor.remove(key)
-        else editor.putString(key, encrypt(value.trim()))
-        if (profileId == DEFAULT_PROFILE_ID) editor.remove(LEGACY_KEY)
-        editor.apply()
+        prefs.edit {
+            if (value.isBlank()) remove(key) else putString(key, encrypt(value.trim()))
+            if (profileId == DEFAULT_PROFILE_ID) remove(LEGACY_KEY)
+        }
     }
 
     @Synchronized
     fun deleteApiKey(profileId: String) {
-        val editor = prefs.edit().remove(storageKey(profileId))
-        if (profileId == DEFAULT_PROFILE_ID) editor.remove(LEGACY_KEY)
-        editor.apply()
+        prefs.edit {
+            remove(storageKey(profileId))
+            if (profileId == DEFAULT_PROFILE_ID) remove(LEGACY_KEY)
+        }
     }
 
     fun hasApiKey(profileId: String): Boolean = getApiKey(profileId).isNotBlank()

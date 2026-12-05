@@ -346,17 +346,12 @@ class HistoryStore(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, 
             courseName.trim(),
             HistorySchema.lessonKey(recordingName, fromInclusive ?: 0L)
         )
-        val db = writableDatabase
-        db.beginTransaction()
-        try {
-            removed += db.delete("events", where.selection, where.args)
-            removed += db.delete("transcripts", where.selection, where.args)
+        writableDatabase.transaction {
+            removed += delete("events", where.selection, where.args)
+            removed += delete("transcripts", where.selection, where.args)
             // Recompute the lesson row from whatever rows remain (normally none).
-            db.execSQL(HistorySchema.DELETE_ONE_LESSON, lessonArgs)
-            db.execSQL(HistorySchema.REBUILD_ONE_LESSON, lessonArgs)
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
+            execSQL(HistorySchema.DELETE_ONE_LESSON, lessonArgs)
+            execSQL(HistorySchema.REBUILD_ONE_LESSON, lessonArgs)
         }
         reload()
         return removed

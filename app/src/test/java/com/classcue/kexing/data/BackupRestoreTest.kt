@@ -171,6 +171,20 @@ class BackupRestoreTest {
         assertFalse(File(recordings.directory.parentFile, "escaped.wav").exists())
     }
 
+    @Test
+    fun deletingALessonRemovesItsRowsAndKeepsTheOthers() {
+        history.insertTranscript(transcript("这节课的一句", 1_000L))
+        history.insertTranscript(TranscriptRecord(createdAt = 9_000L, text = "另一节课", recordingName = "class_9000.wav", courseName = "英语"))
+        history.reload()
+        val lesson = history.lessonSummaries.value.single { it.recordingName == "class_1000.wav" }
+
+        val removed = history.deleteLesson(lesson)
+
+        assertEquals(1, removed)
+        assertEquals(listOf("另一节课"), history.transcripts.value.map { it.text })
+        assertEquals(listOf("class_9000.wav"), history.lessonSummaries.value.map { it.recordingName })
+    }
+
     private fun rewrite(bytes: ByteArray, change: (String, ByteArray) -> ByteArray): ByteArray =
         ByteArrayOutputStream().also { out ->
             ZipOutputStream(out).use { zip ->

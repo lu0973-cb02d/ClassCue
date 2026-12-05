@@ -1,5 +1,6 @@
 package com.classcue.kexing.engine
 
+import androidx.core.content.edit
 import android.content.Context
 import com.classcue.kexing.data.RecordingRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,21 +39,21 @@ object SessionRecovery {
     val interrupted: StateFlow<InterruptedSession?> = _interrupted
 
     fun markActive(context: Context, recordingName: String?, courseName: String, startedAt: Long) {
-        prefs(context).edit()
-            .putBoolean(KEY_ACTIVE, true)
-            .putString(KEY_RECORDING, recordingName)
-            .putString(KEY_COURSE, courseName)
-            .putLong(KEY_STARTED_AT, startedAt)
-            .apply()
+        prefs(context).edit {
+            putBoolean(KEY_ACTIVE, true)
+            putString(KEY_RECORDING, recordingName)
+            putString(KEY_COURSE, courseName)
+            putLong(KEY_STARTED_AT, startedAt)
+        }
     }
 
     fun markStopped(context: Context) {
-        prefs(context).edit()
-            .putBoolean(KEY_ACTIVE, false)
-            .remove(KEY_RECORDING)
-            .remove(KEY_COURSE)
-            .remove(KEY_STARTED_AT)
-            .apply()
+        prefs(context).edit {
+            putBoolean(KEY_ACTIVE, false)
+            remove(KEY_RECORDING)
+            remove(KEY_COURSE)
+            remove(KEY_STARTED_AT)
+        }
     }
 
     /**
@@ -70,15 +71,15 @@ object SessionRecovery {
             val wav = recordings.recordings.value.firstOrNull { info ->
                 base != null && info.file.nameWithoutExtension.startsWith(base)
             }
-            prefs.edit()
-                .putBoolean(KEY_ACTIVE, false)
-                .putBoolean(KEY_INTERRUPTED, true)
-                .putString(KEY_INTERRUPTED_RECORDING, recordingName)
-                .putString(KEY_INTERRUPTED_RECOVERED, wav?.file?.name ?: recovered.firstOrNull())
-                .putString(KEY_INTERRUPTED_COURSE, prefs.getString(KEY_COURSE, "").orEmpty())
-                .putLong(KEY_INTERRUPTED_STARTED_AT, prefs.getLong(KEY_STARTED_AT, 0L))
-                .putLong(KEY_INTERRUPTED_DURATION, wav?.estimatedDurationMs ?: 0L)
-                .apply()
+            prefs.edit {
+                putBoolean(KEY_ACTIVE, false)
+                putBoolean(KEY_INTERRUPTED, true)
+                putString(KEY_INTERRUPTED_RECORDING, recordingName)
+                putString(KEY_INTERRUPTED_RECOVERED, wav?.file?.name ?: recovered.firstOrNull())
+                putString(KEY_INTERRUPTED_COURSE, prefs.getString(KEY_COURSE, "").orEmpty())
+                putLong(KEY_INTERRUPTED_STARTED_AT, prefs.getLong(KEY_STARTED_AT, 0L))
+                putLong(KEY_INTERRUPTED_DURATION, wav?.estimatedDurationMs ?: 0L)
+            }
         }
         _interrupted.value = if (prefs.getBoolean(KEY_INTERRUPTED, false)) {
             InterruptedSession(
@@ -92,14 +93,14 @@ object SessionRecovery {
     }
 
     fun dismiss(context: Context) {
-        prefs(context).edit()
-            .putBoolean(KEY_INTERRUPTED, false)
-            .remove(KEY_INTERRUPTED_RECORDING)
-            .remove(KEY_INTERRUPTED_RECOVERED)
-            .remove(KEY_INTERRUPTED_COURSE)
-            .remove(KEY_INTERRUPTED_STARTED_AT)
-            .remove(KEY_INTERRUPTED_DURATION)
-            .apply()
+        prefs(context).edit {
+            putBoolean(KEY_INTERRUPTED, false)
+            remove(KEY_INTERRUPTED_RECORDING)
+            remove(KEY_INTERRUPTED_RECOVERED)
+            remove(KEY_INTERRUPTED_COURSE)
+            remove(KEY_INTERRUPTED_STARTED_AT)
+            remove(KEY_INTERRUPTED_DURATION)
+        }
         _interrupted.value = null
     }
 

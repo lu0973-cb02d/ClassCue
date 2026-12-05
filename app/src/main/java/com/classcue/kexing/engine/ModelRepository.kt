@@ -1,5 +1,6 @@
 package com.classcue.kexing.engine
 
+import androidx.core.content.edit
 import android.content.Context
 import com.classcue.kexing.BuildConfig
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -110,7 +111,7 @@ class ModelRepository internal constructor(
         mirrorStaging(spec).deleteRecursively()
         archive(spec).delete()
         partial(spec).delete()
-        prefs.edit().remove(totalKey(pack)).apply()
+        prefs.edit { remove(totalKey(pack)) }
         update(pack) {
             ModelDownloadState(pack, ModelDownloadPhase.NOT_DOWNLOADED, message = "尚未下载")
         }
@@ -225,7 +226,7 @@ class ModelRepository internal constructor(
         }
         checkContinue(shouldContinue)
         if (!archive(spec).isFile) {
-            prefs.edit().putLong(totalKey(pack), spec.archiveBytes).apply()
+            prefs.edit { putLong(totalKey(pack), spec.archiveBytes) }
             fetch(spec.archiveUrl, partial(spec), spec.archive, spec.label, shouldContinue) { received, speed, resumed ->
                 onProgress(update(pack) { current ->
                     current.copy(
@@ -282,7 +283,7 @@ class ModelRepository internal constructor(
             "存储空间不足，${spec.label}需要至少 ${formatSize(total * 2L)} 可用空间"
         }
         val staging = mirrorStaging(spec).apply { mkdirs() }
-        prefs.edit().putLong(totalKey(pack), total).apply()
+        prefs.edit { putLong(totalKey(pack), total) }
         var completed = 0L
         for (file in spec.files) {
             checkContinue(shouldContinue)
@@ -325,7 +326,7 @@ class ModelRepository internal constructor(
     }
 
     private fun finishInstall(spec: ModelPackageSpec, onProgress: (ModelDownloadState) -> Unit): File {
-        prefs.edit().remove(totalKey(spec.pack)).apply()
+        prefs.edit { remove(totalKey(spec.pack)) }
         val directory = target(spec)
         check(isValid(directory, spec)) { "${spec.label}安装失败" }
         onProgress(update(spec.pack) {
@@ -361,7 +362,7 @@ class ModelRepository internal constructor(
     private fun discardDownload(spec: ModelPackageSpec) {
         archive(spec).delete()
         partial(spec).delete()
-        prefs.edit().remove(totalKey(spec.pack)).apply()
+        prefs.edit { remove(totalKey(spec.pack)) }
     }
 
     /**
