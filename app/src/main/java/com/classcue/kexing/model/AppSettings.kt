@@ -74,7 +74,9 @@ data class AppSettings(
      * Alert before the sentence ends when a partial result has carried strong evidence (full name
      * or student ID with a call cue, or a strong keyword) for two updates in a row.
      */
-    val fastPartialAlerts: Boolean = true
+    val fastPartialAlerts: Boolean = true,
+    /** Ask after class and end the lesson when nobody answers; see LessonEndPlanner. */
+    val autoStopAfterClass: Boolean = true
 ) {
     fun classifierConfig(): ClassifierConfig = ClassifierConfig(
         displayName,

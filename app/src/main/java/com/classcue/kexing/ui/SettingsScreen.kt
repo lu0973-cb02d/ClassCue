@@ -724,6 +724,13 @@ internal fun SettingsScreen(
             SettingsSection.SYSTEM -> {
                 item {
                     SectionCard("后台驻留", "上课时保持录音与识别") {
+                        SettingSwitchRow(
+                            title = "下课后自动结束",
+                            subtitle = "按课程表下课 5 分钟后提醒结束；没有课表时听满 3 小时提醒。提醒后 25 分钟仍没回应，就自动结束并保存。关闭后只提醒、不自动结束",
+                            checked = settings.autoStopAfterClass,
+                            onChecked = { value -> onUpdateSettings { it.copy(autoStopAfterClass = value) } }
+                        )
+                        Spacer(Modifier.height(10.dp))
                         InfoRow(Icons.Rounded.BatterySaver, "应用使用前台麦克风服务和 CPU 唤醒锁；通知栏会一直显示“课醒正在听课”。")
                         Spacer(Modifier.height(10.dp))
                         OutlinedButton(onClick = onOpenLiveUpdateSettings, modifier = Modifier.fillMaxWidth()) {

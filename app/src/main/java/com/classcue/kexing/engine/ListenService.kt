@@ -56,6 +56,8 @@ class ListenService : Service() {
     private val captureHealth = CaptureHealthMonitor()
     private var captureHealthJob: Job? = null
     @Volatile private var storageLevel = StorageGuard.Level.OK
+    @Volatile private var endPlan: LessonEndPlanner.Plan? = null
+    @Volatile private var endPrompted = false
     private val aiAnswers = ConcurrentHashMap<Long, ConcurrentHashMap<String, ModelAnswer>>()
     private val aiGenerations = ConcurrentHashMap<Long, AtomicInteger>()
 
@@ -73,6 +75,10 @@ class ListenService : Service() {
             }
             ACTION_RETRY_AI -> {
                 retryAi(intent)
+                START_NOT_STICKY
+            }
+            ACTION_KEEP_LISTENING -> {
+                keepListening()
                 START_NOT_STICKY
             }
             ACTION_START -> {
@@ -103,6 +109,13 @@ class ListenService : Service() {
         startForeground(NOTIFICATION_LISTENING, listeningNotification("正在启动录音和识别…"))
         sessionStartedAt = System.currentTimeMillis()
         sessionCourseName = ClassCueApplication.settingsStore.settings.value.courseName.trim()
+        endPlan = LessonEndPlanner.initial(
+            startedAt = sessionStartedAt,
+            courseName = sessionCourseName,
+            timetable = ClassCueApplication.scheduleStore.timetable.value,
+            autoStop = ClassCueApplication.settingsStore.settings.value.autoStopAfterClass
+        )
+        endPrompted = false
         ClassCueRuntime.update {
             SessionState(
                 phase = SessionPhase.STARTING,
@@ -268,6 +281,8 @@ class ListenService : Service() {
             return
         }
         if (!stopping.compareAndSet(false, true)) return
+        endPlan = null
+        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_LESSON_END)
         ClassCueRuntime.update {
             it.copy(
                 phase = SessionPhase.STOPPING,
@@ -337,9 +352,87 @@ class ListenService : Service() {
                 if (stopping.get()) continue
                 captureHealth.check(System.currentTimeMillis())?.let(::reportCaptureHealth)
                 if (checks++ % STORAGE_CHECK_EVERY == 0) checkStorage()
+                checkLessonEnd(System.currentTimeMillis())
             }
         }
     }
+
+    private fun checkLessonEnd(now: Long) {
+        val plan = endPlan ?: return
+        when (LessonEndPlanner.due(plan, endPrompted, now)) {
+            LessonEndPlanner.Action.PROMPT -> {
+                endPrompted = true
+                notifyLessonEnd(plan)
+            }
+            LessonEndPlanner.Action.AUTO_STOP -> {
+                val course = sessionCourseName.ifBlank { "本节课" }
+                requestStop()
+                notifyLessonEndText(
+                    title = "已自动结束并保存",
+                    detail = "《$course》下课后一直没有回应，课醒已结束听课并保存录音和文字。",
+                    withActions = false
+                )
+            }
+            LessonEndPlanner.Action.NONE -> Unit
+        }
+    }
+
+    private fun keepListening() {
+        if (!running.get() || stopping.get()) return
+        endPlan = LessonEndPlanner.afterKeepListening(
+            System.currentTimeMillis(),
+            ClassCueApplication.settingsStore.settings.value.autoStopAfterClass
+        )
+        endPrompted = false
+        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_LESSON_END)
+    }
+
+    private fun notifyLessonEnd(plan: LessonEndPlanner.Plan) {
+        val clock = java.text.SimpleDateFormat("HH:mm", java.util.Locale.CHINA)
+        val course = sessionCourseName.ifBlank { "本节课" }
+        val title = if (plan.classEndsAt != null) "下课了，结束听课吗？" else "已经听了很久，结束听课吗？"
+        val reason = if (plan.classEndsAt != null) {
+            "课程表上《$course》${clock.format(java.util.Date(plan.classEndsAt))} 下课。"
+        } else {
+            "本节课已持续 ${formatElapsed(System.currentTimeMillis() - sessionStartedAt)}。"
+        }
+        val auto = plan.autoStopAt?.let { "不处理的话，${clock.format(java.util.Date(it))} 会自动结束并保存。" }.orEmpty()
+        notifyLessonEndText(title, reason + auto, withActions = true)
+    }
+
+    private fun formatElapsed(ms: Long): String {
+        val minutes = (ms / 60_000L).coerceAtLeast(0L)
+        return if (minutes >= 60L) "${minutes / 60L} 小时 ${minutes % 60L} 分钟" else "$minutes 分钟"
+    }
+
+    private fun notifyLessonEndText(title: String, detail: String, withActions: Boolean) {
+        val settings = ClassCueApplication.settingsStore.settings.value
+        val builder = NotificationCompat.Builder(
+            this,
+            ClassCueApplication.alertChannelId(settings.phoneVibrationEnabled)
+        )
+            .setSmallIcon(R.drawable.ic_stat_alert)
+            .setContentTitle(title)
+            .setContentText(detail)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(detail))
+            .setContentIntent(openAppIntent(NOTIFICATION_LESSON_END))
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setOnlyAlertOnce(true)
+            .setAutoCancel(true)
+        if (withActions) {
+            builder.addAction(0, "结束并保存", serviceIntent(ACTION_STOP, 701))
+            builder.addAction(0, "继续听课", serviceIntent(ACTION_KEEP_LISTENING, 702))
+        }
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_LESSON_END, builder.build())
+    }
+
+    private fun serviceIntent(action: String, requestCode: Int): PendingIntent = PendingIntent.getService(
+        this,
+        requestCode,
+        Intent(this, ListenService::class.java).setAction(action),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
 
     /** Warns once when space runs low and stops only the WAV before the disk is full. */
     private fun checkStorage() {
@@ -802,6 +895,7 @@ class ListenService : Service() {
         const val ACTION_STOP = "com.classcue.kexing.STOP"
         const val ACTION_TEST_ALERT = "com.classcue.kexing.TEST_ALERT"
         const val ACTION_RETRY_AI = "com.classcue.kexing.RETRY_AI"
+        const val ACTION_KEEP_LISTENING = "com.classcue.kexing.KEEP_LISTENING"
         const val EXTRA_EVENT_ID = "event_id"
         const val EXTRA_QUESTION = "question"
         const val EXTRA_PROFILE_IDS = "profile_ids"
@@ -810,6 +904,7 @@ class ListenService : Service() {
         private const val NOTIFICATION_CAPTURE_PROBLEM = 2200
         private const val CAPTURE_CHECK_INTERVAL_MS = 2_000L
         private const val NOTIFICATION_STORAGE = 2300
+        private const val NOTIFICATION_LESSON_END = 2400
         /** Free space is checked every 30 s (15 capture checks). */
         private const val STORAGE_CHECK_EVERY = 15
         private const val WAKE_LOCK_TIMEOUT_MS = 8L * 60L * 60L * 1_000L

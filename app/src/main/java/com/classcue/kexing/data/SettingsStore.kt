@@ -86,7 +86,8 @@ class SettingsStore(context: Context) {
         eventCooldownSeconds = prefs.getInt("cooldown", 15).coerceIn(5, 120),
         contextBeforeSeconds = prefs.getInt("context_before", 60).coerceIn(30, 120),
         followupWindowSeconds = prefs.getInt("followup_window", 60).coerceIn(30, 120),
-        fastPartialAlerts = prefs.getBoolean("fast_partial_alerts", true)
+        fastPartialAlerts = prefs.getBoolean("fast_partial_alerts", true),
+        autoStopAfterClass = prefs.getBoolean("auto_stop_after_class", true)
     )
 
     private fun write(value: AppSettings) {
@@ -124,6 +125,7 @@ class SettingsStore(context: Context) {
             .putInt("context_before", value.contextBeforeSeconds)
             .putInt("followup_window", value.followupWindowSeconds)
             .putBoolean("fast_partial_alerts", value.fastPartialAlerts)
+            .putBoolean("auto_stop_after_class", value.autoStopAfterClass)
             .apply()
     }
 
