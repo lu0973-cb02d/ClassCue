@@ -1,5 +1,7 @@
 package com.classcue.kexing.ui
 
+import com.classcue.kexing.engine.SelfTestJudge
+import com.classcue.kexing.engine.SelfTestStep
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.Modifier
@@ -111,7 +113,21 @@ class DesignReviewScreenshotTest {
     @Config(qualifiers = "w400dp-h1800dp-xhdpi")
     fun settingsSystem() = settingsShot(SettingsSection.SYSTEM, "design_settings_system")
 
-    private fun settingsShot(section: SettingsSection?, name: String) {
+    @Test
+    @Config(qualifiers = "w400dp-h1800dp-xhdpi")
+    fun settingsSelfTestReport() = settingsShot(
+        SettingsSection.ALERTS, "design_settings_self_test",
+        selfTest = listOf(
+            SelfTestStep(SelfTestJudge.NAME, SelfTestStep.State.PASSED, "张伟"),
+            SelfTestStep(SelfTestJudge.SPEECH, SelfTestStep.State.PASSED, "“张伟，请你来回答一下这个问题。”，约 2.8 秒"),
+            SelfTestStep(SelfTestJudge.RECOGNITION, SelfTestStep.State.PASSED, "中档识别为“张伟请你来回答一下这个问题”"),
+            SelfTestStep(SelfTestJudge.DECISION, SelfTestStep.State.PASSED, "判断为“老师可能在问你”，置信度 96%"),
+            SelfTestStep(SelfTestJudge.BANNER, SelfTestStep.State.CHECK_YOURSELF, "已发出。请确认屏幕顶部弹出过“老师可能在问你”横幅。"),
+            SelfTestStep(SelfTestJudge.VIBRATION, SelfTestStep.State.SKIPPED, "手机震动已在设置里关闭。")
+        )
+    )
+
+    private fun settingsShot(section: SettingsSection?, name: String, selfTest: List<SelfTestStep> = emptyList()) {
         compose.setContent {
             ClassCueTheme {
                 SettingsScreen(
@@ -133,7 +149,8 @@ class DesignReviewScreenshotTest {
                     modelDeletionEnabled = true,
                     onTestAlert = {}, wearEngineStatus = "尚未测试 Wear Engine 直连", onTestWearEngine = {},
                     onOpenNotificationSettings = {}, onOpenLiveUpdateSettings = {}, onOpenBatterySettings = {},
-                    onRequestPermissions = {}
+                    onRequestPermissions = {},
+                    selfTestSteps = selfTest
                 )
             }
         }

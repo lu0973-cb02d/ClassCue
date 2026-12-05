@@ -75,7 +75,7 @@ class ListenService : Service() {
                 START_NOT_STICKY
             }
             ACTION_TEST_ALERT -> {
-                showTestAlert()
+                showTestAlert(intent)
                 START_NOT_STICKY
             }
             ACTION_RETRY_AI -> {
@@ -915,11 +915,16 @@ class ListenService : Service() {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
 
-    private fun showTestAlert() {
+    private fun showTestAlert(intent: Intent) {
         val settings = ClassCueApplication.settingsStore.settings.value
-        val result = CueResult(CueType.DIRECT_QUESTION, RiskLevel.HIGH, 0.96, "提醒测试")
+        // The self-test sends what the recognizer heard, so the banner shows the real alert text.
+        val type = intent.getStringExtra(EXTRA_TEST_TYPE)
+            ?.let { name -> CueType.entries.firstOrNull { it.name == name } }
+            ?: CueType.DIRECT_QUESTION
+        val result = CueResult(type, RiskLevel.HIGH, 0.96, "提醒测试")
         val eventId = System.currentTimeMillis()
-        val question = "提醒测试：老师可能正在叫你回答问题"
+        val question = intent.getStringExtra(EXTRA_TEST_TEXT)?.let { "自检：$it" }
+            ?: "提醒测试：老师可能正在叫你回答问题"
         notifyCue(eventId, result, question, null, settings, status = AnswerStatus.NONE)
         if (settings.phoneVibrationEnabled) AlertVibration.vibrate(this, RiskLevel.HIGH, settings.vibrationStrength)
         if (!running.get()) stopSelf()
@@ -952,6 +957,8 @@ class ListenService : Service() {
         const val ACTION_START = "com.classcue.kexing.START"
         const val ACTION_STOP = "com.classcue.kexing.STOP"
         const val ACTION_TEST_ALERT = "com.classcue.kexing.TEST_ALERT"
+        const val EXTRA_TEST_TEXT = "test_text"
+        const val EXTRA_TEST_TYPE = "test_type"
         const val ACTION_RETRY_AI = "com.classcue.kexing.RETRY_AI"
         const val ACTION_KEEP_LISTENING = "com.classcue.kexing.KEEP_LISTENING"
         const val EXTRA_EVENT_ID = "event_id"
@@ -960,7 +967,7 @@ class ListenService : Service() {
         const val EXTRA_QUESTION = "question"
         const val EXTRA_PROFILE_IDS = "profile_ids"
         private const val NOTIFICATION_LISTENING = 2001
-        private const val NOTIFICATION_ACTIVE_CUE = 2100
+        const val NOTIFICATION_ACTIVE_CUE = 2100
         private const val NOTIFICATION_CAPTURE_PROBLEM = 2200
         private const val CAPTURE_CHECK_INTERVAL_MS = 2_000L
         private const val NOTIFICATION_STORAGE = 2300

@@ -2,6 +2,10 @@
 
 package com.classcue.kexing.ui
 
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.HourglassEmpty
+import com.classcue.kexing.engine.SelfTestStep
 import androidx.compose.material3.AlertDialog
 import com.classcue.kexing.data.BackupRunner
 import androidx.compose.animation.AnimatedVisibility
@@ -234,7 +238,10 @@ internal fun SettingsScreen(
     backupStatus: BackupRunner.Status = BackupRunner.Status.Idle,
     onBackup: (includeRecordings: Boolean) -> Unit = {},
     onRestore: () -> Unit = {},
-    onDismissBackupStatus: () -> Unit = {}
+    onDismissBackupStatus: () -> Unit = {},
+    selfTestSteps: List<SelfTestStep> = emptyList(),
+    selfTestRunning: Boolean = false,
+    onStartSelfTest: () -> Unit = {}
 ) {
     var name by remember(settings.displayName) { mutableStateOf(settings.displayName) }
     var studentId by remember(settings.studentId) { mutableStateOf(settings.studentId) }
@@ -552,6 +559,14 @@ internal fun SettingsScreen(
             }
             SettingsSection.ALERTS -> {
                 item {
+                    SelfTestCard(
+                        steps = selfTestSteps,
+                        running = selfTestRunning,
+                        enabled = modelDeletionEnabled,
+                        onStart = onStartSelfTest
+                    )
+                }
+                item {
                     SectionCard("通知与震动", "仅手机提醒") {
                         if (!alertChannelReady) {
                             InfoCard(
@@ -818,6 +833,70 @@ internal fun SettingsScreen(
                         onDismissStatus = onDismissBackupStatus
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SelfTestCard(
+    steps: List<SelfTestStep>,
+    running: Boolean,
+    enabled: Boolean,
+    onStart: () -> Unit
+) {
+    SectionCard("全链路自检", "确认被叫到名字时能收到提醒") {
+        Text(
+            "用手机自带的语音合成念一句“你的姓名，请你来回答一下这个问题”，送进离线识别和提醒判断，再发出真实的横幅和震动。" +
+                "不经过麦克风，也不保存到记录；约需半分钟。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (steps.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            steps.forEach { step -> SelfTestRow(step) }
+        }
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(onClick = onStart, enabled = enabled && !running, modifier = Modifier.fillMaxWidth()) {
+            Text(
+                when {
+                    running -> "正在自检…"
+                    steps.isEmpty() -> "开始自检"
+                    else -> "重新自检"
+                }
+            )
+        }
+        if (!enabled) {
+            Spacer(Modifier.height(6.dp))
+            Text("正在听课时不能自检。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun SelfTestRow(step: SelfTestStep) {
+    val (icon, tone, label) = when (step.state) {
+        SelfTestStep.State.WAITING -> Triple(Icons.Rounded.HourglassEmpty, Tone.NEUTRAL, "等待")
+        SelfTestStep.State.RUNNING -> Triple(Icons.Rounded.Sync, Tone.INFO, "进行中")
+        SelfTestStep.State.PASSED -> Triple(Icons.Rounded.CheckCircle, Tone.SUCCESS, "通过")
+        SelfTestStep.State.FAILED -> Triple(Icons.Rounded.Warning, Tone.DANGER, "未通过")
+        SelfTestStep.State.SKIPPED -> Triple(Icons.Rounded.Remove, Tone.NEUTRAL, "跳过")
+        SelfTestStep.State.CHECK_YOURSELF -> Triple(Icons.Rounded.Visibility, Tone.WARNING, "请确认")
+    }
+    val color = when (tone) {
+        Tone.NEUTRAL -> MaterialTheme.colorScheme.onSurfaceVariant
+        Tone.INFO -> MaterialTheme.colorScheme.primary
+        Tone.WARNING -> MaterialTheme.colorScheme.tertiary
+        Tone.DANGER -> MaterialTheme.colorScheme.error
+        Tone.SUCCESS -> ClassCueColors.extra.success
+    }
+    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Icon(icon, contentDescription = label, tint = color, modifier = Modifier.padding(top = 2.dp))
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text("${step.title} · $label", fontWeight = FontWeight.Medium)
+            if (step.detail.isNotEmpty()) {
+                Text(step.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

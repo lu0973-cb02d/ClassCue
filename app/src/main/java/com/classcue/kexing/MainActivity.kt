@@ -26,6 +26,7 @@ import androidx.lifecycle.lifecycleScope
 import com.classcue.kexing.data.BackupRunner
 import com.classcue.kexing.data.FeedbackCorpus
 import com.classcue.kexing.data.MarkdownExporter
+import com.classcue.kexing.engine.SelfTestRunner
 import com.classcue.kexing.engine.ClassCueRuntime
 import com.classcue.kexing.engine.ClassReminders
 import com.classcue.kexing.engine.ListenService
@@ -108,6 +109,8 @@ class MainActivity : ComponentActivity() {
             val lessonSummaries by ClassCueApplication.historyStore.lessonSummaries.collectAsState()
             val feedbackStats by ClassCueApplication.historyStore.feedbackStats.collectAsState()
             val backupStatus by BackupRunner.status.collectAsState()
+            val selfTestSteps by SelfTestRunner.steps.collectAsState()
+            val selfTestRunning by SelfTestRunner.running.collectAsState()
             LaunchedEffect(backupStatus) {
                 // A restore can bring other AI profiles; show the keys this phone has for them.
                 if (backupStatus is BackupRunner.Status.Done) loadApiKeys()
@@ -199,7 +202,10 @@ class MainActivity : ComponentActivity() {
                     onRestore = {
                         openBackupLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
                     },
-                    onDismissBackupStatus = { BackupRunner.dismiss() }
+                    onDismissBackupStatus = { BackupRunner.dismiss() },
+                    selfTestSteps = selfTestSteps,
+                    selfTestRunning = selfTestRunning,
+                    onStartSelfTest = { SelfTestRunner.start(this) }
                 )
                 readinessIssues.value?.let { issues ->
                     StartReadinessDialog(
