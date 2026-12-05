@@ -29,7 +29,6 @@ import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -40,6 +39,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.material3.FilterChip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -97,10 +102,13 @@ internal fun LessonDetailScreen(
     }
     val player = rememberLessonPlayer(recording?.file)
     val recordingStart = recording?.startedAt ?: PlaybackPosition.recordingStartedAt(summary.recordingName)
+    var alertsOnly by rememberSaveable { mutableStateOf(false) }
+    val alertCount = remember(items) { items.count { it is TimelineItem.Alert } }
+    val visible = remember(items, alertsOnly) { if (alertsOnly) items.filter { it is TimelineItem.Alert } else items }
     val listState = rememberLazyListState()
-    LaunchedEffect(items, focusAt) {
-        if (focusAt != null && items.isNotEmpty()) {
-            val index = items.indexOfFirst { it.createdAt >= focusAt }.takeIf { it >= 0 } ?: items.lastIndex
+    LaunchedEffect(visible, focusAt) {
+        if (focusAt != null && visible.isNotEmpty()) {
+            val index = visible.indexOfFirst { it.createdAt >= focusAt }.takeIf { it >= 0 } ?: visible.lastIndex
             listState.scrollToItem(index + HEADER_ITEMS)
         }
     }
@@ -152,14 +160,22 @@ internal fun LessonDetailScreen(
             state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 28.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(Spacing.xs)
         ) {
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(onClick = onExport, modifier = Modifier.weight(1f)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    if (alertCount > 0) {
+                        FilterChip(
+                            selected = alertsOnly,
+                            onClick = { alertsOnly = !alertsOnly },
+                            label = { Text("只看提醒 $alertCount") }
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = onExport) {
                         Icon(Icons.Rounded.Save, null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("导出 Markdown")
+                        Spacer(Modifier.width(4.dp))
+                        Text("导出")
                     }
                     TextButton(onClick = onDelete) {
                         Icon(Icons.Rounded.Delete, null)
@@ -185,7 +201,7 @@ internal fun LessonDetailScreen(
                     )
                 }
             }
-            items(items, key = { it.key }) { item ->
+            items(visible, key = { it.key }) { item ->
                 val offset = (item as? TimelineItem.Line)?.record?.audioOffsetMs
                     ?: recordingStart?.let { item.createdAt - it }
                 when (item) {
@@ -210,6 +226,7 @@ private data class LessonLoad(val lesson: LessonArchive?, val done: Boolean)
 
 @Composable
 private fun PlayerBar(player: LessonPlayer) {
+    var dragMs by remember { mutableStateOf<Float?>(null) }
     Card(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
         shape = MaterialTheme.shapes.medium,
@@ -223,16 +240,25 @@ private fun PlayerBar(player: LessonPlayer) {
                     Icon(if (player.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (player.isPlaying) "暂停" else "播放")
                 }
                 IconButton(onClick = { player.skip(10_000L) }) { Icon(Icons.Rounded.Forward10, "前进 10 秒") }
+                TextButton(
+                    onClick = { player.cycleSpeed() },
+                    modifier = Modifier.semantics { contentDescription = "播放速度 ${speedLabel(player.speed)}，点按切换" }
+                ) { Text(speedLabel(player.speed)) }
                 Spacer(Modifier.weight(1f))
                 Text(
-                    "${formatDuration(player.positionMs)} / ${formatDuration(player.durationMs)}",
+                    "${formatDuration(dragMs?.toLong() ?: player.positionMs)} / ${formatDuration(player.durationMs)}",
                     style = MaterialTheme.typography.labelLarge
                 )
             }
             if (player.durationMs > 0L) {
                 Slider(
-                    value = player.positionMs.toFloat(),
-                    onValueChange = { player.seekTo(it.toLong(), play = player.isPlaying) },
+                    value = dragMs ?: player.positionMs.toFloat(),
+                    // Seek once on release: seeking on every drag step made playback stutter.
+                    onValueChange = { dragMs = it },
+                    onValueChangeFinished = {
+                        dragMs?.let { player.seekTo(it.toLong(), play = player.isPlaying) }
+                        dragMs = null
+                    },
                     valueRange = 0f..player.durationMs.toFloat()
                 )
             }
@@ -248,8 +274,9 @@ private fun TimelineLine(record: TranscriptRecord, offsetMs: Long?, highlighted:
     Card(
         shape = MaterialTheme.shapes.small,
         colors = CardDefaults.cardColors(
+            // Plain lines read as one flowing transcript; only the playing line gets a background.
             containerColor = if (highlighted) MaterialTheme.colorScheme.primaryContainer
-            else MaterialTheme.colorScheme.surfaceContainerLow,
+            else MaterialTheme.colorScheme.surface,
             contentColor = if (highlighted) MaterialTheme.colorScheme.onPrimaryContainer
             else MaterialTheme.colorScheme.onSurface
         ),
@@ -270,3 +297,5 @@ private fun TimelineLine(record: TranscriptRecord, offsetMs: Long?, highlighted:
 }
 
 private fun clockTime(time: Long): String = SimpleDateFormat("HH:mm:ss", Locale.SIMPLIFIED_CHINESE).format(Date(time))
+
+private fun speedLabel(speed: Float): String = if (speed == 1f) "1×" else "${speed}×"

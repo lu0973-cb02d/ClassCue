@@ -86,6 +86,8 @@ class NavigationScreenshotTest {
     fun lessonPageHasOneTopBarAndNoBottomBar() {
         setRoot()
         compose.onNodeWithText(Destination.HISTORY.title).performClick()
+        compose.waitForIdle()
+        compose.saveScreenshot("nav_history_list")
         compose.onNodeWithText("查看与回放").performClick()
         compose.waitForIdle()
         compose.onAllNodesWithText(Destination.LISTEN.title).assertCountEquals(0)

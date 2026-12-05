@@ -36,7 +36,14 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import com.classcue.kexing.engine.TextSelection
 import com.classcue.kexing.model.AppSettings
 import com.classcue.kexing.model.HistoryEvent
@@ -84,7 +91,7 @@ internal fun AiRetryDialog(
                     .verticalScroll(rememberScrollState())
             ) {
                 Text(
-                    "点一下可单独选择或取消；按住并滑过多个字可批量选择。可以分多次选取不连续内容。",
+                    "点一下可单独选择或取消；左右滑过多个字可批量选择，上下滑动是滚动。可以分多次选取不连续内容。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -94,8 +101,9 @@ internal fun AiRetryDialog(
                         .fillMaxWidth()
                         .pointerInput(tokens) {
                             awaitEachGesture {
+                                // The down is not consumed, so the dialog can still scroll: a mostly
+                                // vertical drag is left to verticalScroll, a sideways one selects.
                                 val down = awaitFirstDown(requireUnconsumed = false)
-                                down.consume()
                                 val startPosition = down.position
                                 var dragging = false
                                 var addMode = true
@@ -103,6 +111,7 @@ internal fun AiRetryDialog(
                                 while (true) {
                                     val event = awaitPointerEvent()
                                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (change.isConsumed) break
                                     if (!change.pressed) {
                                         if (!dragging) {
                                             hitToken(startPosition)?.let { index ->
@@ -111,9 +120,9 @@ internal fun AiRetryDialog(
                                         }
                                         break
                                     }
-                                    if (!dragging &&
-                                        (change.position - startPosition).getDistance() > viewConfiguration.touchSlop
-                                    ) {
+                                    val moved = change.position - startPosition
+                                    if (!dragging && moved.getDistance() > viewConfiguration.touchSlop) {
+                                        if (abs(moved.y) > abs(moved.x)) break
                                         dragging = true
                                         hitToken(startPosition)?.let { index ->
                                             addMode = index !in selectedIndices
@@ -136,9 +145,21 @@ internal fun AiRetryDialog(
                     tokens.forEachIndexed { index, token ->
                         val selected = index in selectedIndices
                         Surface(
-                            modifier = Modifier.onGloballyPositioned { coordinates ->
-                                tokenBounds[index] = coordinates.boundsInParent()
-                            },
+                            modifier = Modifier
+                                .onGloballyPositioned { coordinates ->
+                                    tokenBounds[index] = coordinates.boundsInParent()
+                                }
+                                // Touch goes through the FlowRow gesture above; this lets TalkBack
+                                // read and toggle each block.
+                                .semantics {
+                                    role = Role.Checkbox
+                                    this.selected = selected
+                                    stateDescription = if (selected) "已选" else "未选"
+                                    onClick(label = if (selected) "取消选择" else "选择") {
+                                        setTokenSelected(index, !selected)
+                                        true
+                                    }
+                                },
                             shape = MaterialTheme.shapes.extraSmall,
                             color = if (selected) {
                                 MaterialTheme.colorScheme.primaryContainer

@@ -6,6 +6,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -25,6 +26,8 @@ internal class LessonPlayer(private val file: File) {
     var durationMs by mutableLongStateOf(0L)
         private set
     var error by mutableStateOf<String?>(null)
+        private set
+    var speed by mutableFloatStateOf(1f)
         private set
 
     private fun ensurePrepared(): MediaPlayer? {
@@ -50,9 +53,25 @@ internal class LessonPlayer(private val file: File) {
             p.pause()
             isPlaying = false
         } else {
-            p.start()
-            isPlaying = true
+            start(p)
         }
+    }
+
+    /** Steps through 1×, 1.25×, 1.5×, 2× and back. */
+    fun cycleSpeed() {
+        speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.size]
+        // Setting a speed on a paused MediaPlayer starts it, so only apply it while playing.
+        player?.takeIf { isPlaying }?.let(::applySpeed)
+    }
+
+    private fun start(p: MediaPlayer) {
+        p.start()
+        isPlaying = true
+        if (speed != 1f) applySpeed(p)
+    }
+
+    private fun applySpeed(p: MediaPlayer) {
+        runCatching { p.playbackParams = p.playbackParams.setSpeed(speed) }
     }
 
     fun seekTo(ms: Long, play: Boolean = true) {
@@ -60,10 +79,7 @@ internal class LessonPlayer(private val file: File) {
         val target = ms.coerceIn(0L, (durationMs - 1L).coerceAtLeast(0L))
         p.seekTo(target, MediaPlayer.SEEK_CLOSEST)
         positionMs = target
-        if (play && !p.isPlaying) {
-            p.start()
-            isPlaying = true
-        }
+        if (play && !p.isPlaying) start(p)
     }
 
     fun skip(deltaMs: Long) = seekTo(positionMs + deltaMs, play = isPlaying)
@@ -81,6 +97,10 @@ internal class LessonPlayer(private val file: File) {
     /** Loads the duration up front so the slider and seek clamps are right before playback. */
     internal fun prepareMetadata() {
         ensurePrepared()
+    }
+
+    private companion object {
+        val SPEEDS = listOf(1f, 1.25f, 1.5f, 2f)
     }
 }
 

@@ -3,6 +3,9 @@
 package com.classcue.kexing.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -22,13 +25,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -196,19 +196,27 @@ internal fun HistoryScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it.take(60) },
-                placeholder = { Text("搜索课堂文字、提醒和 AI 回答") },
-                leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                trailingIcon = {
-                    if (query.isNotEmpty()) {
-                        IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Close, contentDescription = "清除") }
-                    }
-                },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it.take(60) },
+                    placeholder = { Text("搜索文字、提醒和 AI 回答") },
+                    leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Close, contentDescription = "清除") }
+                        }
+                    },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                ExportMenu(
+                    currentCourseName = currentCourseName,
+                    archivedCourses = archivedCourses,
+                    onExportCourse = onExportCourseMarkdown,
+                    onExportAll = onExportAllMarkdown
+                )
+            }
         }
         val results = searchResults
         if (query.isNotBlank()) {
@@ -235,42 +243,6 @@ internal fun HistoryScreen(
             return@LazyColumn
         }
         item {
-            SectionCard("Markdown 导出", "按课次、课程或全部学期归档") {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(
-                        onClick = { onExportCourseMarkdown(currentCourseName) },
-                        enabled = currentCourseName.isNotBlank(),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Rounded.Save, null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("当前课程")
-                    }
-                    OutlinedButton(onClick = onExportAllMarkdown, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Rounded.Share, null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("全部课程")
-                    }
-                }
-                if (currentCourseName.isBlank()) {
-                    Text("先在听课页填写课程名称，才能按整门课程导出。", style = MaterialTheme.typography.bodySmall)
-                }
-                if (archivedCourses.isNotEmpty()) {
-                    Spacer(Modifier.height(8.dp))
-                    Text("已归档课程", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        archivedCourses.forEach { courseName ->
-                            AssistChip(
-                                onClick = { onExportCourseMarkdown(courseName) },
-                                label = { Text(courseName.ifEmpty { "未命名课程" }) },
-                                leadingIcon = { Icon(Icons.Rounded.Save, null, Modifier.size(16.dp)) }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        item {
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = view == HistoryView.LESSONS, onClick = { view = HistoryView.LESSONS }, label = { Text("课次 ${lessonSummaries.size}") })
                 FilterChip(selected = view == HistoryView.EVENTS, onClick = { view = HistoryView.EVENTS }, label = { Text("提醒 ${events.size}") })
@@ -279,9 +251,6 @@ internal fun HistoryScreen(
             }
         }
         if (view == HistoryView.LESSONS) {
-            item {
-                InfoCard(Icons.Rounded.History, "按课次长期归档", "所有文字都会持续保存在本机；这里按课程和每次录音整理，可单独导出 Markdown 或手动删除。")
-            }
             if (lessonSummaries.isEmpty()) item { EmptyCard("还没有课堂归档", "填写课程名称并开始听课后，会自动生成一节课的归档。") }
             items(lessonSummaries, key = { lessonKey(it) }) { lesson ->
                 LessonSummaryCard(
@@ -294,7 +263,7 @@ internal fun HistoryScreen(
         } else if (view == HistoryView.EVENTS) {
             if (events.isEmpty()) item { EmptyCard("还没有提醒记录", "检测到点名或提问后会保存在这里。") }
             items(events, key = { it.id }) { event ->
-                EventCard(event = event, canRetry = aiEnabled, onRetry = { onRetryEvent(event) })
+                EventCard(event = event, canRetry = aiEnabled, onRetry = { onRetryEvent(event) }, showCourse = true)
             }
             if (events.isNotEmpty()) {
                 item {
@@ -302,9 +271,7 @@ internal fun HistoryScreen(
                 }
             }
         } else if (view == HistoryView.TRANSCRIPT) {
-            item {
-                InfoCard(Icons.Rounded.GraphicEq, "近期老师原话", "这里显示最近 2,000 条确认转写；更早的文字仍在“课次”归档和 Markdown 导出中，不会自动删除。")
-            }
+            item { Caption("显示最近 2,000 条；更早的文字在“课次”和 Markdown 导出里，不会自动删除。") }
             if (transcripts.isEmpty()) item { EmptyCard("还没有课堂转写", "开始听课后，所有确认文字都会按时间保存在这里。") }
             items(transcripts, key = { it.id }) { transcript -> TranscriptCard(transcript) }
             if (transcripts.isNotEmpty()) {
@@ -313,13 +280,7 @@ internal fun HistoryScreen(
                 }
             }
         } else {
-            item {
-                InfoCard(
-                    Icons.Rounded.Info,
-                    "录音长期保留",
-                    "录音不会自动到期。课后会在后台压缩为 AAC（约为 WAV 的 1/8），默认同时保留 WAV 原件，可在下方一次性释放空间。"
-                )
-            }
+            item { Caption("录音不会自动到期。课后会在后台压缩为 AAC（约为 WAV 的 1/8），默认同时保留 WAV 原件。") }
             if (reclaimable.first > 0) {
                 item {
                     SectionCard("可释放 ${formatBytes(reclaimable.second)}", "${reclaimable.first} 节课已有压缩副本") {
@@ -349,7 +310,12 @@ internal fun TranscriptCard(record: TranscriptRecord) {
     Card(shape = MaterialTheme.shapes.medium) {
         Column(Modifier.fillMaxWidth().padding(14.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("已确认", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                Text(
+                    record.courseName.trim().ifEmpty { "未命名课程" },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold
+                )
                 Spacer(Modifier.weight(1f))
                 Text(formatDate(record.createdAt), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -400,30 +366,29 @@ internal fun LessonSummaryCard(
                 FilledTonalButton(onClick = onOpen, modifier = Modifier.weight(1f)) {
                     Icon(Icons.Rounded.PlayCircle, null)
                     Spacer(Modifier.width(6.dp))
-                    Text("查看与回放")
+                    Text("查看与回放", maxLines = 1)
                 }
-                OutlinedButton(onClick = onExport) {
-                    Icon(Icons.Rounded.Save, null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("导出")
-                }
-                TextButton(onClick = onDelete) {
-                    Icon(Icons.Rounded.Delete, null)
-                    Spacer(Modifier.width(4.dp))
-                    Text("删文字")
-                }
+                IconButton(onClick = onExport) { Icon(Icons.Rounded.Save, contentDescription = "导出本节 Markdown") }
+                IconButton(onClick = onDelete) { Icon(Icons.Rounded.Delete, contentDescription = "删除本节文字") }
             }
         }
     }
 }
 
 @Composable
-internal fun EventCard(event: HistoryEvent, canRetry: Boolean, onRetry: () -> Unit) {
+internal fun EventCard(event: HistoryEvent, canRetry: Boolean, onRetry: () -> Unit, showCourse: Boolean = false) {
     Card(shape = MaterialTheme.shapes.medium) {
         Column(Modifier.padding(16.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(cueTitle(event.type), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 Text(formatDate(event.createdAt), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (showCourse) {
+                Text(
+                    event.courseName.trim().ifEmpty { "未命名课程" },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
             Spacer(Modifier.height(6.dp))
             SelectionContainer { Text(event.transcript) }
@@ -597,5 +562,45 @@ private fun highlight(text: String, query: String): AnnotatedString = buildAnnot
         if (index < 0) break
         addStyle(style, index, index + query.length)
         from = index + query.length
+    }
+}
+
+@Composable
+private fun Caption(text: String) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** Markdown export, kept in a menu so it does not push the lesson list down. */
+@Composable
+private fun ExportMenu(
+    currentCourseName: String,
+    archivedCourses: List<String>,
+    onExportCourse: (String) -> Unit,
+    onExportAll: () -> Unit
+) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) { Icon(Icons.Rounded.Save, contentDescription = "导出 Markdown") }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            Text(
+                "导出 Markdown",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)
+            )
+            DropdownMenuItem(
+                text = { Text("全部课程") },
+                leadingIcon = { Icon(Icons.Rounded.Share, null) },
+                onClick = { open = false; onExportAll() }
+            )
+            val courses = (listOf(currentCourseName.trim()).filter { it.isNotEmpty() } + archivedCourses).distinct()
+            if (courses.isNotEmpty()) HorizontalDivider()
+            courses.forEach { course ->
+                DropdownMenuItem(
+                    text = { Text(course.ifEmpty { "未命名课程" }) },
+                    onClick = { open = false; onExportCourse(course) }
+                )
+            }
+        }
     }
 }
