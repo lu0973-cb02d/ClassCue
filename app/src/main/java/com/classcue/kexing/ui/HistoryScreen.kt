@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -90,9 +91,12 @@ internal fun HistoryScreen(
     aiEnabled: Boolean,
     loadLesson: suspend (LessonSummary) -> LessonArchive?,
     searchHistory: suspend (String) -> List<SearchHit>,
+    openedLesson: OpenedLesson?,
+    onOpenLesson: (OpenedLesson?) -> Unit,
     initialQuery: String = "",
     onDeleteCompressedOriginals: () -> Unit = {}
 ) {
+    val listState = rememberLazyListState()
     var confirmReclaim by remember { mutableStateOf(false) }
     val reclaimable = remember(recordings) {
         recordings.filter { it.wavFile != null && it.compressedFile != null }.let { list ->
@@ -116,7 +120,6 @@ internal fun HistoryScreen(
         )
     }
     var view by rememberSaveable { mutableStateOf(HistoryView.LESSONS) }
-    var openedLesson by remember { mutableStateOf<OpenedLesson?>(null) }
     var query by rememberSaveable { mutableStateOf(initialQuery) }
     var searchResults by remember { mutableStateOf<List<SearchHit>?>(null) }
     LaunchedEffect(query) {
@@ -152,7 +155,7 @@ internal fun HistoryScreen(
             confirmButton = {
                 TextButton(onClick = {
                     onDeleteLesson(lesson)
-                    if (openedLesson?.summary == lesson) openedLesson = null
+                    if (openedLesson?.summary == lesson) onOpenLesson(null)
                     lessonToDelete = null
                 }) { Text("删除文字") }
             },
@@ -178,7 +181,7 @@ internal fun HistoryScreen(
                 recording = recordings.firstOrNull { it.matchesLesson(opened.summary.recordingName) },
                 loadLesson = loadLesson,
                 aiEnabled = aiEnabled,
-                onBack = { openedLesson = null },
+                onBack = { onOpenLesson(null) },
                 onExport = { onExportLessonMarkdown(opened.summary) },
                 onDelete = { lessonToDelete = opened.summary },
                 onRetryEvent = onRetryEvent
@@ -187,6 +190,7 @@ internal fun HistoryScreen(
         return
     }
     LazyColumn(
+        state = listState,
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 28.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -223,7 +227,7 @@ internal fun HistoryScreen(
                 items(results, key = { "${it.kind}${it.id}" }) { hit ->
                     SearchHitCard(hit, query.trim()) {
                         lessonSummaries.firstOrNull { it.contains(hit) }?.let { summary ->
-                            openedLesson = OpenedLesson(summary, hit.createdAt)
+                            onOpenLesson(OpenedLesson(summary, hit.createdAt))
                         }
                     }
                 }
@@ -279,10 +283,10 @@ internal fun HistoryScreen(
                 InfoCard(Icons.Rounded.History, "按课次长期归档", "所有文字都会持续保存在本机；这里按课程和每次录音整理，可单独导出 Markdown 或手动删除。")
             }
             if (lessonSummaries.isEmpty()) item { EmptyCard("还没有课堂归档", "填写课程名称并开始听课后，会自动生成一节课的归档。") }
-            items(lessonSummaries, key = { "${it.courseName}|${it.recordingName}|${it.startedAt}" }) { lesson ->
+            items(lessonSummaries, key = { lessonKey(it) }) { lesson ->
                 LessonSummaryCard(
                     lesson = lesson,
-                    onOpen = { openedLesson = OpenedLesson(lesson, null) },
+                    onOpen = { onOpenLesson(OpenedLesson(lesson, null)) },
                     onExport = { onExportLessonMarkdown(lesson) },
                     onDelete = { lessonToDelete = lesson }
                 )
@@ -508,7 +512,11 @@ internal fun RecordingCard(
 
 internal const val SEARCH_LIMIT = 200
 
-private data class OpenedLesson(val summary: LessonSummary, val focusAt: Long?)
+/** The lesson shown as a second-level page, and the time to scroll to when opened from a search hit. */
+internal data class OpenedLesson(val summary: LessonSummary, val focusAt: Long?)
+
+/** Stable key of a lesson, used to restore the opened lesson after the activity is recreated. */
+internal fun lessonKey(lesson: LessonSummary): String = "${lesson.courseName}|${lesson.recordingName}|${lesson.startedAt}"
 
 /** Whether a recording file belongs to the lesson recorded as [recordingName] (any audio format). */
 internal fun RecordingInfo.matchesLesson(recordingName: String?): Boolean {

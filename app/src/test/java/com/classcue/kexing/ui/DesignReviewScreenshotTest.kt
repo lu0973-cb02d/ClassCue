@@ -89,12 +89,35 @@ class DesignReviewScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w400dp-h4200dp-xhdpi")
-    fun settingsScreenFull() {
+    fun settingsOverview() = settingsShot(null, "design_settings_overview")
+
+    @Test
+    @Config(qualifiers = "w400dp-h1800dp-xhdpi")
+    fun settingsIdentity() = settingsShot(SettingsSection.IDENTITY, "design_settings_identity")
+
+    @Test
+    @Config(qualifiers = "w400dp-h1800dp-xhdpi")
+    fun settingsTranscription() = settingsShot(SettingsSection.TRANSCRIPTION, "design_settings_transcription")
+
+    @Test
+    @Config(qualifiers = "w400dp-h1800dp-xhdpi")
+    fun settingsAlerts() = settingsShot(SettingsSection.ALERTS, "design_settings_alerts")
+
+    @Test
+    @Config(qualifiers = "w400dp-h1800dp-xhdpi")
+    fun settingsAi() = settingsShot(SettingsSection.AI, "design_settings_ai")
+
+    @Test
+    @Config(qualifiers = "w400dp-h1800dp-xhdpi")
+    fun settingsSystem() = settingsShot(SettingsSection.SYSTEM, "design_settings_system")
+
+    private fun settingsShot(section: SettingsSection?, name: String) {
         compose.setContent {
             ClassCueTheme {
                 SettingsScreen(
                     modifier = Modifier,
+                    section = section,
+                    onOpenSection = {},
                     settings = settings.copy(transcriptionModelSize = TranscriptionModelSize.MEDIUM),
                     recordings = emptyList(),
                     modelStates = mapOf(
@@ -103,17 +126,18 @@ class DesignReviewScreenshotTest {
                     ),
                     apiKeys = emptyMap(),
                     hasAudioPermission = true,
-                    hasNotificationPermission = true,
+                    hasNotificationPermission = false,
                     alertChannelReady = true,
                     onUpdateSettings = {}, onApiKeyChange = { _, _ -> }, onDeleteAiProfile = {},
                     onDownloadModel = {}, onPauseModelDownload = {}, onDeleteModel = {},
                     modelDeletionEnabled = true,
                     onTestAlert = {}, wearEngineStatus = "尚未测试 Wear Engine 直连", onTestWearEngine = {},
-                    onOpenNotificationSettings = {}, onOpenLiveUpdateSettings = {}, onOpenBatterySettings = {}
+                    onOpenNotificationSettings = {}, onOpenLiveUpdateSettings = {}, onOpenBatterySettings = {},
+                    onRequestPermissions = {}
                 )
             }
         }
-        compose.saveScreenshot("design_settings_full")
+        compose.saveScreenshot(name)
     }
 
     @Test

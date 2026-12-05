@@ -104,7 +104,14 @@ internal fun SettingSwitchRow(title: String, subtitle: String, checked: Boolean,
 
 /** A permission or system state; when it is missing and [onFix] is given, a fix button is shown. */
 @Composable
-internal fun PermissionRow(label: String, granted: Boolean, onFix: (() -> Unit)? = null, fixLabel: String = "去开启") {
+internal fun PermissionRow(
+    label: String,
+    granted: Boolean,
+    onFix: (() -> Unit)? = null,
+    fixLabel: String = "去开启",
+    grantedLabel: String = "已允许",
+    missingLabel: String = "未允许"
+) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = Spacing.xs),
         verticalAlignment = Alignment.CenterVertically
@@ -120,7 +127,7 @@ internal fun PermissionRow(label: String, granted: Boolean, onFix: (() -> Unit)?
             TextButton(onClick = onFix) { Text(fixLabel) }
         } else {
             Text(
-                if (granted) "已允许" else "未允许",
+                if (granted) grantedLabel else missingLabel,
                 style = MaterialTheme.typography.labelLarge,
                 color = if (granted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
             )

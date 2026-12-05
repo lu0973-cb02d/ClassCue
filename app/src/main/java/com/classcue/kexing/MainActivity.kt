@@ -6,6 +6,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
+import androidx.core.net.toUri
+import android.os.SystemClock
 import android.os.PowerManager
 import android.provider.Settings
 import android.widget.Toast
@@ -44,9 +46,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
-    private enum class PendingAction { NONE, START, TEST }
+    private enum class PendingAction { NONE, START, TEST, FIX }
 
     private var pendingAction = PendingAction.NONE
+    private var permissionRequestedAt = 0L
     private val permissionEpoch = mutableIntStateOf(0)
     private val apiKeysState = mutableStateOf<Map<String, String>>(emptyMap())
     private val wearEngineStatusState = mutableStateOf("尚未测试 Wear Engine 直连")
@@ -64,6 +67,12 @@ class MainActivity : ComponentActivity() {
         when (action) {
             PendingAction.START -> if (hasAudioPermission() && hasNotificationPermission()) startAfterReadinessCheck()
             PendingAction.TEST -> if (hasNotificationPermission()) testAlertNow()
+            PendingAction.FIX -> {
+                // An answer this fast means Android showed no dialog: the permission was denied for good
+                // and can only be granted from the app's system settings page.
+                val missing = !hasAudioPermission() || !hasNotificationPermission()
+                if (missing && SystemClock.elapsedRealtime() - permissionRequestedAt < 400L) openAppDetailsSettings()
+            }
             PendingAction.NONE -> Unit
         }
     }
@@ -148,7 +157,8 @@ class MainActivity : ComponentActivity() {
                     onDeleteCompressedOriginals = { deleteCompressedOriginals() },
                     onOpenNotificationSettings = { openNotificationSettings() },
                     onOpenLiveUpdateSettings = { openLiveUpdateSettings() },
-                    onOpenBatterySettings = { openBatterySettings() }
+                    onOpenBatterySettings = { openBatterySettings() },
+                    onRequestPermissions = { requestMissingPermissions() }
                 )
                 readinessIssues.value?.let { issues ->
                     StartReadinessDialog(
@@ -209,6 +219,21 @@ class MainActivity : ComponentActivity() {
         permissionLauncher.launch(
             arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)
         )
+    }
+
+    private fun requestMissingPermissions() {
+        val missing = listOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)
+            .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isEmpty()) return
+        pendingAction = PendingAction.FIX
+        permissionRequestedAt = SystemClock.elapsedRealtime()
+        permissionLauncher.launch(missing.toTypedArray())
+    }
+
+    private fun openAppDetailsSettings() {
+        runCatching {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()))
+        }
     }
 
     private fun requestTestAlert() {

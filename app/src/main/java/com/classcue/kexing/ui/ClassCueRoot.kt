@@ -2,7 +2,11 @@
 
 package com.classcue.kexing.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.TopAppBar
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -45,7 +49,8 @@ import com.classcue.kexing.model.Timetable
 import java.time.LocalDateTime
 import kotlinx.coroutines.delay
 
-internal enum class Destination(val title: String) { LISTEN("听课"), SCHEDULE("课程表"), HISTORY("历史记录"), SETTINGS("设置") }
+/** Bottom-bar tabs; the title is used both in the top bar and under the icon. */
+internal enum class Destination(val title: String) { LISTEN("听课"), SCHEDULE("课表"), HISTORY("记录"), SETTINGS("设置") }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -92,9 +97,20 @@ fun ClassCueRoot(
     onDeleteCompressedOriginals: () -> Unit,
     onOpenNotificationSettings: () -> Unit,
     onOpenLiveUpdateSettings: () -> Unit,
-    onOpenBatterySettings: () -> Unit
+    onOpenBatterySettings: () -> Unit,
+    onRequestPermissions: () -> Unit
 ) {
     var destination by rememberSaveable { mutableStateOf(Destination.LISTEN) }
+    // Second-level pages. They are saved by key so rotation or process recreation reopens them.
+    var settingsSection by rememberSaveable { mutableStateOf<SettingsSection?>(null) }
+    var openedLessonKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var openedLessonFocus by rememberSaveable { mutableStateOf<Long?>(null) }
+    val openedLesson = openedLessonKey?.let { key ->
+        lessonSummaries.firstOrNull { lessonKey(it) == key }?.let { OpenedLesson(it, openedLessonFocus) }
+    }
+    val lessonPageOpen = destination == Destination.HISTORY && openedLesson != null
+    val settingsPage = settingsSection.takeIf { destination == Destination.SETTINGS }
+    BackHandler(enabled = settingsPage != null) { settingsSection = null }
     LaunchedEffect(courseConfirmRequest) {
         if (courseConfirmRequest != null) destination = Destination.LISTEN
     }
@@ -112,43 +128,55 @@ fun ClassCueRoot(
     }
     Scaffold(
         topBar = {
-            CenterAlignedTopAppBar(
-                title = {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(destination.title, fontWeight = FontWeight.SemiBold)
-                        if (destination == Destination.LISTEN && session.phase == SessionPhase.LISTENING) {
-                            Text("录音与识别运行中", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            when {
+                // The lesson page draws its own header with a back button.
+                lessonPageOpen -> Unit
+                settingsPage != null -> TopAppBar(
+                    title = { Text(settingsPage.title, fontWeight = FontWeight.SemiBold) },
+                    navigationIcon = {
+                        IconButton(onClick = { settingsSection = null }) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回设置")
                         }
                     }
-                }
-            )
+                )
+                else -> CenterAlignedTopAppBar(
+                    title = {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(destination.title, fontWeight = FontWeight.SemiBold)
+                            if (destination == Destination.LISTEN && session.phase == SessionPhase.LISTENING) {
+                                Text("录音与识别运行中", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                    }
+                )
+            }
         },
         bottomBar = {
-            NavigationBar {
+            if (!lessonPageOpen && settingsPage == null) NavigationBar {
                 NavigationBarItem(
                     selected = destination == Destination.LISTEN,
                     onClick = { destination = Destination.LISTEN },
                     icon = { Icon(Icons.Rounded.GraphicEq, null) },
-                    label = { Text("听课") },
+                    label = { Text(Destination.LISTEN.title) },
                     colors = NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.primaryContainer)
                 )
                 NavigationBarItem(
                     selected = destination == Destination.SCHEDULE,
                     onClick = { destination = Destination.SCHEDULE },
                     icon = { Icon(Icons.Rounded.CalendarMonth, null) },
-                    label = { Text("课表") }
+                    label = { Text(Destination.SCHEDULE.title) }
                 )
                 NavigationBarItem(
                     selected = destination == Destination.HISTORY,
                     onClick = { destination = Destination.HISTORY },
                     icon = { Icon(Icons.Rounded.History, null) },
-                    label = { Text("记录") }
+                    label = { Text(Destination.HISTORY.title) }
                 )
                 NavigationBarItem(
                     selected = destination == Destination.SETTINGS,
                     onClick = { destination = Destination.SETTINGS },
                     icon = { Icon(Icons.Rounded.Settings, null) },
-                    label = { Text("设置") }
+                    label = { Text(Destination.SETTINGS.title) }
                 )
             }
         }
@@ -163,7 +191,10 @@ fun ClassCueRoot(
                 onStart = onStart,
                 onStop = onStop,
                 onTestAlert = onTestAlert,
-                onOpenSettings = { destination = Destination.SETTINGS },
+                onOpenSettings = {
+                    settingsSection = null
+                    destination = Destination.SETTINGS
+                },
                 onUpdateSettings = onUpdateSettings,
                 latestEvent = events.firstOrNull(),
                 interruptedSession = interruptedSession,
@@ -207,10 +238,17 @@ fun ClassCueRoot(
                 aiEnabled = settings.aiEnabled,
                 loadLesson = loadLesson,
                 searchHistory = searchHistory,
+                openedLesson = openedLesson,
+                onOpenLesson = { opened ->
+                    openedLessonKey = opened?.let { lessonKey(it.summary) }
+                    openedLessonFocus = opened?.focusAt
+                },
                 onDeleteCompressedOriginals = onDeleteCompressedOriginals
             )
             Destination.SETTINGS -> SettingsScreen(
                 modifier = Modifier.padding(padding),
+                section = settingsPage,
+                onOpenSection = { settingsSection = it },
                 settings = settings,
                 recordings = recordings,
                 modelStates = modelStates,
@@ -230,7 +268,8 @@ fun ClassCueRoot(
                 onTestWearEngine = onTestWearEngine,
                 onOpenNotificationSettings = onOpenNotificationSettings,
                 onOpenLiveUpdateSettings = onOpenLiveUpdateSettings,
-                onOpenBatterySettings = onOpenBatterySettings
+                onOpenBatterySettings = onOpenBatterySettings,
+                onRequestPermissions = onRequestPermissions
             )
         }
     }

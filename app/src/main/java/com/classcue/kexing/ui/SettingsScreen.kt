@@ -3,6 +3,17 @@
 package com.classcue.kexing.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material3.Surface
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -190,6 +201,8 @@ internal fun formatDownloadSpeed(bytesPerSecond: Long): String = when {
 @Composable
 internal fun SettingsScreen(
     modifier: Modifier,
+    section: SettingsSection?,
+    onOpenSection: (SettingsSection) -> Unit,
     settings: AppSettings,
     recordings: List<RecordingInfo>,
     modelStates: Map<OfflineModelPack, ModelDownloadState>,
@@ -209,7 +222,8 @@ internal fun SettingsScreen(
     onTestWearEngine: () -> Unit,
     onOpenNotificationSettings: () -> Unit,
     onOpenLiveUpdateSettings: () -> Unit,
-    onOpenBatterySettings: () -> Unit
+    onOpenBatterySettings: () -> Unit,
+    onRequestPermissions: () -> Unit
 ) {
     var name by remember(settings.displayName) { mutableStateOf(settings.displayName) }
     var studentId by remember(settings.studentId) { mutableStateOf(settings.studentId) }
@@ -223,481 +237,537 @@ internal fun SettingsScreen(
         contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 32.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item {
-            SectionCard("身份识别", "只保存在本机") {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { value -> name = value; onUpdateSettings { it.copy(displayName = value.trim()) } },
-                    label = { Text("姓名") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = studentId,
-                    onValueChange = { value -> studentId = value; onUpdateSettings { it.copy(studentId = value.trim()) } },
-                    label = { Text("学号（可选）") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = aliases,
-                    onValueChange = { value ->
-                        aliases = value
-                        onUpdateSettings { it.copy(aliases = splitTerms(value)) }
-                    },
-                    label = { Text("我可能被叫到的称呼（可填多个）") },
-                    supportingText = { Text("在同一个输入框中用逗号分隔，例如：小明，李同学，班长，课代表") },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
-        item {
-            SectionCard("检测范围", "控制哪些课堂话语会提醒") {
-                Text(
-                    "已内置 ${CueClassifier.builtInCueCount()} 条中国课堂点名、提问、作答和任务表达；下方词语用于补充你所在课程的特殊说法。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(8.dp))
-                DetectionMode.entries.forEach { mode ->
-                    FilterChip(
-                        selected = settings.detectionMode == mode,
-                        onClick = { onUpdateSettings { it.copy(detectionMode = mode) } },
-                        label = { Text(detectionModeLabel(mode)) },
-                        modifier = Modifier.fillMaxWidth()
-                    )
+        when (section) {
+            null -> {
+                item {
+                    SectionCard("提醒能否送达", "缺一项都可能漏掉点名") {
+                        PermissionRow("麦克风", hasAudioPermission, onFix = onRequestPermissions)
+                        PermissionRow("通知", hasNotificationPermission, onFix = onRequestPermissions)
+                        PermissionRow("课堂提醒横幅", alertChannelReady, onFix = onOpenNotificationSettings, fixLabel = "去设置")
+                        PermissionRow(
+                            "你的姓名",
+                            settings.displayName.isNotBlank(),
+                            onFix = { onOpenSection(SettingsSection.IDENTITY) },
+                            fixLabel = "去填写",
+                            grantedLabel = "已填写"
+                        )
+                    }
                 }
-                Spacer(Modifier.height(8.dp))
-                Text("灵敏度：${settings.sensitivity} · ${sensitivityLabel(settings.sensitivity)}", fontWeight = FontWeight.Medium)
-                Slider(
-                    value = settings.sensitivity.toFloat(),
-                    onValueChange = { value -> onUpdateSettings { it.copy(sensitivity = value.roundToInt().coerceIn(1, 5)) } },
-                    valueRange = 1f..5f,
-                    steps = 3
-                )
-                SettingSwitchRow(
-                    title = "句子未说完就提醒",
-                    subtitle = "听到完整姓名或学号加点名用语、或强提醒词，并且识别结果连续两次都保持不变时，不等老师停顿就提醒；读音相近的名字仍等整句识别完",
-                    checked = settings.fastPartialAlerts,
-                    onChecked = { enabled -> onUpdateSettings { it.copy(fastPartialAlerts = enabled) } }
-                )
-                Text("点名前回溯：${settings.contextBeforeSeconds} 秒", fontWeight = FontWeight.Medium)
-                Slider(
-                    value = settings.contextBeforeSeconds.toFloat(),
-                    onValueChange = { value ->
-                        val snapped = (value / 15f).roundToInt() * 15
-                        onUpdateSettings { it.copy(contextBeforeSeconds = snapped.coerceIn(30, 120)) }
-                    },
-                    valueRange = 30f..120f,
-                    steps = 5
-                )
-                Text("点名后继续捕获：${settings.followupWindowSeconds} 秒", fontWeight = FontWeight.Medium)
-                Slider(
-                    value = settings.followupWindowSeconds.toFloat(),
-                    onValueChange = { value ->
-                        val snapped = (value / 15f).roundToInt() * 15
-                        onUpdateSettings { it.copy(followupWindowSeconds = snapped.coerceIn(30, 120)) }
-                    },
-                    valueRange = 30f..120f,
-                    steps = 5
-                )
-                Text(
-                    "先问后点会回带前文；先点后问会继续捕获后文。宁可多带内容，不强行判断题目归属。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = keywords,
-                    onValueChange = { value -> keywords = value; onUpdateSettings { it.copy(customKeywords = splitTerms(value)) } },
-                    label = { Text("自定义强提醒词") },
-                    supportingText = { Text("识别到任一词就弹通知，用逗号分隔；课程高频普通术语不建议填写") },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
-        item {
-            SectionCard("语音转写", "离线中文识别 · 不上传声音") {
-                val mediumState = modelStates[OfflineModelPack.MEDIUM]
-                    ?: ModelDownloadState(OfflineModelPack.MEDIUM, ModelDownloadPhase.NOT_DOWNLOADED)
-                val largeState = modelStates[OfflineModelPack.LARGE]
-                    ?: ModelDownloadState(OfflineModelPack.LARGE, ModelDownloadPhase.NOT_DOWNLOADED)
-                val mediumReady = mediumState.phase == ModelDownloadPhase.READY
-                val largeReady = mediumReady && largeState.phase == ModelDownloadPhase.READY
-                Text("识别档位", fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(6.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TranscriptionModelSize.entries.forEach { size ->
-                        val label = when (size) {
-                            TranscriptionModelSize.SMALL -> "小 · 快速"
-                            TranscriptionModelSize.MEDIUM -> "中 · 默认"
-                            TranscriptionModelSize.LARGE -> "大 · 两遍"
+                item {
+                    Card(
+                        shape = MaterialTheme.shapes.large,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                    ) {
+                        Column(Modifier.padding(vertical = Spacing.xs)) {
+                            SettingsSection.entries.forEachIndexed { index, entry ->
+                                if (index > 0) {
+                                    HorizontalDivider(
+                                        Modifier.padding(start = 72.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant
+                                    )
+                                }
+                                SettingsNavRow(
+                                    section = entry,
+                                    summary = settingsSummary(entry, settings, modelStates, recordings.size, totalBytes),
+                                    onClick = { onOpenSection(entry) }
+                                )
+                            }
                         }
-                        FilterChip(
-                            selected = settings.transcriptionModelSize == size,
-                            onClick = { onUpdateSettings { it.copy(transcriptionModelSize = size) } },
-                            enabled = when (size) {
-                                TranscriptionModelSize.SMALL -> true
-                                TranscriptionModelSize.MEDIUM -> mediumReady
-                                TranscriptionModelSize.LARGE -> largeReady
-                            },
-                            label = { Text(label) }
-                        )
                     }
                 }
-                val modelDescription = when (settings.transcriptionModelSize) {
-                    TranscriptionModelSize.SMALL -> "约 42 MB，内置 Vosk；启动最快、耗电最低，准确性一般。"
-                    TranscriptionModelSize.MEDIUM -> "下载约 127 MB（安装约 160 MB），大型流式 Zipformer；边说边出字，适合较新的 arm64 Android 设备日常听课。"
-                    TranscriptionModelSize.LARGE -> "中档流式 + 额外下载约 287 MB 高精度 CTC；先快速提醒，停顿后精修最终转写。"
-                }
-                Text(modelDescription, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                HorizontalDivider(Modifier.padding(vertical = 10.dp))
-                Text("麦克风输入", fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(6.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AudioInputStrategy.entries.forEach { strategy ->
-                        FilterChip(
-                            selected = settings.audioInputStrategy == strategy,
-                            onClick = { onUpdateSettings { it.copy(audioInputStrategy = strategy) } },
-                            label = { Text(audioInputStrategyLabel(strategy)) }
-                        )
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                SettingSwitchRow(
-                    title = "省电识别",
-                    subtitle = "中/大档改用 2 个线程，发热和耗电更低；较旧的手机可能出现识别落后提示",
-                    checked = settings.powerSavingRecognition,
-                    onChecked = { enabled -> onUpdateSettings { it.copy(powerSavingRecognition = enabled) } }
-                )
-                SettingSwitchRow(
-                    title = "姓名热词（实验）",
-                    subtitle = "中/大档识别时更倾向写出你的姓名和称呼；称呼里有模型不认识的字时自动跳过。读音相近的名字无论是否开启都能识别",
-                    checked = settings.nameHotwordsEnabled,
-                    onChecked = { enabled -> onUpdateSettings { it.copy(nameHotwordsEnabled = enabled) } }
-                )
-                SettingSwitchRow(
-                    title = "教室远场增强",
-                    subtitle = "仅增强送入离线识别器的声音；原始 WAV 保持不变，便于复核",
-                    checked = settings.farFieldEnhancementEnabled,
-                    onChecked = { enabled ->
-                        onUpdateSettings { it.copy(farFieldEnhancementEnabled = enabled) }
-                    }
-                )
-                Text(
-                    "自动模式遵循系统当前输入；外置模式会优先使用有线、USB 或蓝牙麦克风，找不到时安全回退。25 米等远距离场景仍建议把手机前移或使用更靠近老师的麦克风。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                HorizontalDivider(Modifier.padding(vertical = 10.dp))
-                Text(
-                    "小档随 APK 安装。中/大档改为手动下载：离开课醒或锁屏后仍会在后台继续，并支持暂停和断点续传。",
-                    style = MaterialTheme.typography.bodySmall
-                )
-                Text("下载源", fontWeight = FontWeight.Medium)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = settings.modelDownloadSource == ModelDownloadSource.AUTO,
-                        onClick = { onUpdateSettings { it.copy(modelDownloadSource = ModelDownloadSource.AUTO) } },
-                        label = { Text("自动选更快的") }
-                    )
-                    FilterChip(
-                        selected = settings.modelDownloadSource == ModelDownloadSource.GITHUB,
-                        onClick = { onUpdateSettings { it.copy(modelDownloadSource = ModelDownloadSource.GITHUB) } },
-                        label = { Text("GitHub 官方") }
-                    )
-                    FilterChip(
-                        selected = settings.modelDownloadSource == ModelDownloadSource.MIRROR,
-                        onClick = { onUpdateSettings { it.copy(modelDownloadSource = ModelDownloadSource.MIRROR) } },
-                        label = { Text("国内镜像 hf-mirror.com") }
-                    )
-                }
-                Text(
-                    "两个来源的文件都会按课醒内置的 SHA-256 逐一校验，对不上就不会安装；首选来源失败时自动改用另一个。“自动”会先花约 3 秒测两边的速度，再从快的开始。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(10.dp))
-                ModelPackCard(
-                    title = "中档流式模型",
-                    subtitle = "约 127 MB 下载 · 约 160 MB 安装",
-                    state = mediumState,
-                    deletionEnabled = modelDeletionEnabled,
-                    onDownload = { onDownloadModel(OfflineModelPack.MEDIUM) },
-                    onPause = onPauseModelDownload,
-                    onDelete = { onDeleteModel(OfflineModelPack.MEDIUM) }
-                )
-                Spacer(Modifier.height(10.dp))
-                ModelPackCard(
-                    title = "大档精修模型",
-                    subtitle = "额外约 287 MB；缺少中档时会先自动排队下载中档",
-                    state = largeState,
-                    deletionEnabled = modelDeletionEnabled,
-                    onDownload = { onDownloadModel(OfflineModelPack.LARGE) },
-                    onPause = onPauseModelDownload,
-                    onDelete = { onDeleteModel(OfflineModelPack.LARGE) }
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "未下载完成时不能选择对应档位；若模型文件异常，本节课会自动使用小档。切换档位在下一节课生效。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(6.dp))
-                Text("录音先以 16 kHz 单声道原始 WAV 保存，课后可压缩为 AAC；远场增强只作用于离线识别输入，不会把媒体播放内容作为音频流采集。", style = MaterialTheme.typography.bodySmall)
-            }
-        }
-        item {
-            SectionCard("通知与震动", "仅手机提醒") {
-                if (!alertChannelReady) {
+                item {
                     InfoCard(
-                        Icons.Rounded.Warning,
-                        "横幅通知可能被系统关闭",
-                        "请在系统通知设置里打开“课堂提醒”通道，并允许横幅、锁屏和状态栏显示。",
-                        warning = true
+                        Icons.Rounded.Security,
+                        "使用边界",
+                        "本应用用于课堂参与辅助和避免漏听点名，不应在考试、测验或明确禁止电子设备的场景中使用。录音前请遵守学校和课堂规则。"
                     )
-                    Spacer(Modifier.height(10.dp))
                 }
-                SettingSwitchRow(
-                    title = "手机震动",
-                    subtitle = "点名或提问时由手机震动提醒",
-                    checked = settings.phoneVibrationEnabled,
-                    onChecked = { value ->
-                        onUpdateSettings { it.copy(phoneVibrationEnabled = value) }
+            }
+            SettingsSection.IDENTITY -> {
+                item {
+                    SectionCard("身份识别", "只保存在本机") {
+                        OutlinedTextField(
+                            value = name,
+                            onValueChange = { value -> name = value; onUpdateSettings { it.copy(displayName = value.trim()) } },
+                            label = { Text("姓名") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedTextField(
+                            value = studentId,
+                            onValueChange = { value -> studentId = value; onUpdateSettings { it.copy(studentId = value.trim()) } },
+                            label = { Text("学号（可选）") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedTextField(
+                            value = aliases,
+                            onValueChange = { value ->
+                                aliases = value
+                                onUpdateSettings { it.copy(aliases = splitTerms(value)) }
+                            },
+                            label = { Text("我可能被叫到的称呼（可填多个）") },
+                            supportingText = { Text("在同一个输入框中用逗号分隔，例如：小明，李同学，班长，课代表") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
-                )
-                AnimatedVisibility(settings.phoneVibrationEnabled) {
-                    Column {
+                }
+                item {
+                    SectionCard("检测范围", "控制哪些课堂话语会提醒") {
+                        Text(
+                            "已内置 ${CueClassifier.builtInCueCount()} 条中国课堂点名、提问、作答和任务表达；下方词语用于补充你所在课程的特殊说法。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         Spacer(Modifier.height(8.dp))
-                        Text("震动力度：${settings.vibrationStrength} / 5", fontWeight = FontWeight.Medium)
+                        DetectionMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = settings.detectionMode == mode,
+                                onClick = { onUpdateSettings { it.copy(detectionMode = mode) } },
+                                label = { Text(detectionModeLabel(mode)) },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text("灵敏度：${settings.sensitivity} · ${sensitivityLabel(settings.sensitivity)}", fontWeight = FontWeight.Medium)
                         Slider(
-                            value = settings.vibrationStrength.toFloat(),
-                            onValueChange = { value -> onUpdateSettings { it.copy(vibrationStrength = value.roundToInt().coerceIn(1, 5)) } },
+                            value = settings.sensitivity.toFloat(),
+                            onValueChange = { value -> onUpdateSettings { it.copy(sensitivity = value.roundToInt().coerceIn(1, 5)) } },
                             valueRange = 1f..5f,
                             steps = 3
                         )
+                        SettingSwitchRow(
+                            title = "句子未说完就提醒",
+                            subtitle = "听到完整姓名或学号加点名用语、或强提醒词，并且识别结果连续两次都保持不变时，不等老师停顿就提醒；读音相近的名字仍等整句识别完",
+                            checked = settings.fastPartialAlerts,
+                            onChecked = { enabled -> onUpdateSettings { it.copy(fastPartialAlerts = enabled) } }
+                        )
+                        OutlinedTextField(
+                            value = keywords,
+                            onValueChange = { value -> keywords = value; onUpdateSettings { it.copy(customKeywords = splitTerms(value)) } },
+                            label = { Text("自定义强提醒词") },
+                            supportingText = { Text("识别到任一词就弹通知，用逗号分隔；课程高频普通术语不建议填写") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        AdvancedSection("高级：问题上下文") {
+                            Text("点名前回溯：${settings.contextBeforeSeconds} 秒", fontWeight = FontWeight.Medium)
+                            Slider(
+                                value = settings.contextBeforeSeconds.toFloat(),
+                                onValueChange = { value ->
+                                    val snapped = (value / 15f).roundToInt() * 15
+                                    onUpdateSettings { it.copy(contextBeforeSeconds = snapped.coerceIn(30, 120)) }
+                                },
+                                valueRange = 30f..120f,
+                                steps = 5
+                            )
+                            Text("点名后继续捕获：${settings.followupWindowSeconds} 秒", fontWeight = FontWeight.Medium)
+                            Slider(
+                                value = settings.followupWindowSeconds.toFloat(),
+                                onValueChange = { value ->
+                                    val snapped = (value / 15f).roundToInt() * 15
+                                    onUpdateSettings { it.copy(followupWindowSeconds = snapped.coerceIn(30, 120)) }
+                                },
+                                valueRange = 30f..120f,
+                                steps = 5
+                            )
+                            Text(
+                                "先问后点会回带前文；先点后问会继续捕获后文。宁可多带内容，不强行判断题目归属。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton(onClick = onTestAlert, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Rounded.Notifications, null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("测试手机提醒")
-                }
-                Spacer(Modifier.height(8.dp))
-                TextButton(onClick = onOpenNotificationSettings, modifier = Modifier.fillMaxWidth()) {
-                    Text("检查课堂提醒横幅设置")
-                }
-                HorizontalDivider(Modifier.padding(vertical = 10.dp))
-                Text("华为手表直连", fontWeight = FontWeight.Medium)
-                SettingSwitchRow(
-                    title = "发送到手表",
-                    subtitle = "识别到点名/提问和 AI 回答后，通过 Wear Engine 推送到已连接的华为手表",
-                    checked = settings.wearEngineEnabled,
-                    onChecked = { value -> onUpdateSettings { it.copy(wearEngineEnabled = value) } }
-                )
-                SettingSwitchRow(
-                    title = "手表震动",
-                    subtitle = "手表端收到课堂提醒时按当前力度震动",
-                    checked = settings.watchVibrationEnabled,
-                    onChecked = { value -> onUpdateSettings { it.copy(watchVibrationEnabled = value) } }
-                )
-                OutlinedTextField(
-                    value = settings.wearEngineWatchPackage,
-                    onValueChange = { value -> onUpdateSettings { it.copy(wearEngineWatchPackage = value.trim()) } },
-                    label = { Text("手表应用包名") },
-                    supportingText = { Text("默认：${AppSettings.DEFAULT_WATCH_PACKAGE}") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = settings.wearEngineWatchFingerprint,
-                    onValueChange = { value -> onUpdateSettings { it.copy(wearEngineWatchFingerprint = value.trim()) } },
-                    label = { Text("手表 HAP 签名 SHA-256") },
-                    supportingText = { Text("必须使用正式签名 HAP 的指纹；未签名前不会发送") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedButton(onClick = onTestWearEngine, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Rounded.Security, null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("测试手表直连")
-                }
-                Text(
-                    wearEngineStatus,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
-        }
-        item {
-            SectionCard("AI 回答", "兼容 OpenAI 风格的 Chat Completions 接口") {
-                SettingSwitchRow(
-                    title = "启用 AI 回答",
-                    subtitle = "仅在检测到问题后发送文字上下文，不上传原始录音",
-                    checked = settings.aiEnabled,
-                    onChecked = { value -> onUpdateSettings { it.copy(aiEnabled = value) } }
-                )
-                AnimatedVisibility(settings.aiEnabled) {
-                    Column {
+            SettingsSection.TRANSCRIPTION -> {
+                item {
+                    SectionCard("语音转写", "离线中文识别 · 不上传声音") {
+                        val mediumState = modelStates[OfflineModelPack.MEDIUM]
+                            ?: ModelDownloadState(OfflineModelPack.MEDIUM, ModelDownloadPhase.NOT_DOWNLOADED)
+                        val largeState = modelStates[OfflineModelPack.LARGE]
+                            ?: ModelDownloadState(OfflineModelPack.LARGE, ModelDownloadPhase.NOT_DOWNLOADED)
+                        val mediumReady = mediumState.phase == ModelDownloadPhase.READY
+                        val largeReady = mediumReady && largeState.phase == ModelDownloadPhase.READY
+                        Text("识别档位", fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(6.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TranscriptionModelSize.entries.forEach { size ->
+                                val label = when (size) {
+                                    TranscriptionModelSize.SMALL -> "小 · 快速"
+                                    TranscriptionModelSize.MEDIUM -> "中 · 默认"
+                                    TranscriptionModelSize.LARGE -> "大 · 两遍"
+                                }
+                                FilterChip(
+                                    selected = settings.transcriptionModelSize == size,
+                                    onClick = { onUpdateSettings { it.copy(transcriptionModelSize = size) } },
+                                    enabled = when (size) {
+                                        TranscriptionModelSize.SMALL -> true
+                                        TranscriptionModelSize.MEDIUM -> mediumReady
+                                        TranscriptionModelSize.LARGE -> largeReady
+                                    },
+                                    label = { Text(label) }
+                                )
+                            }
+                        }
+                        val modelDescription = when (settings.transcriptionModelSize) {
+                            TranscriptionModelSize.SMALL -> "约 42 MB，内置 Vosk；启动最快、耗电最低，准确性一般。"
+                            TranscriptionModelSize.MEDIUM -> "下载约 127 MB（安装约 160 MB），大型流式 Zipformer；边说边出字，适合较新的 arm64 Android 设备日常听课。"
+                            TranscriptionModelSize.LARGE -> "中档流式 + 额外下载约 287 MB 高精度 CTC；先快速提醒，停顿后精修最终转写。"
+                        }
+                        Text(modelDescription, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(10.dp))
-                        SettingSwitchRow(
-                            title = "自动生成回答",
-                            subtitle = "检测到问题后自动首发；之后仍可圈选原话重发",
-                            checked = settings.autoAnswer,
-                            onChecked = { value -> onUpdateSettings { it.copy(autoAnswer = value) } }
+                        Text(
+                            "小档随 APK 安装。中/大档改为手动下载：离开课醒或锁屏后仍会在后台继续，并支持暂停和断点续传。",
+                            style = MaterialTheme.typography.bodySmall
                         )
-                        AnimatedVisibility(settings.autoAnswer) {
-                            Column {
-                                Spacer(Modifier.height(8.dp))
-                                Text("自动回答范围", fontWeight = FontWeight.Medium)
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Spacer(Modifier.height(10.dp))
+                        ModelPackCard(
+                            title = "中档流式模型",
+                            subtitle = "约 127 MB 下载 · 约 160 MB 安装",
+                            state = mediumState,
+                            deletionEnabled = modelDeletionEnabled,
+                            onDownload = { onDownloadModel(OfflineModelPack.MEDIUM) },
+                            onPause = onPauseModelDownload,
+                            onDelete = { onDeleteModel(OfflineModelPack.MEDIUM) }
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        ModelPackCard(
+                            title = "大档精修模型",
+                            subtitle = "额外约 287 MB；缺少中档时会先自动排队下载中档",
+                            state = largeState,
+                            deletionEnabled = modelDeletionEnabled,
+                            onDownload = { onDownloadModel(OfflineModelPack.LARGE) },
+                            onPause = onPauseModelDownload,
+                            onDelete = { onDeleteModel(OfflineModelPack.LARGE) }
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "未下载完成时不能选择对应档位；若模型文件异常，本节课会自动使用小档。切换档位在下一节课生效。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text("录音先以 16 kHz 单声道原始 WAV 保存，课后可压缩为 AAC；远场增强只作用于离线识别输入，不会把媒体播放内容作为音频流采集。", style = MaterialTheme.typography.bodySmall)
+                        AdvancedSection("高级：麦克风与下载源") {
+                            Text("麦克风输入", fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.height(6.dp))
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                AudioInputStrategy.entries.forEach { strategy ->
                                     FilterChip(
-                                        selected = settings.autoAnswerScope == AutoAnswerScope.DIRECTED_AT_ME,
-                                        onClick = { onUpdateSettings { it.copy(autoAnswerScope = AutoAnswerScope.DIRECTED_AT_ME) } },
-                                        label = { Text("只在问到我时（推荐）") }
-                                    )
-                                    FilterChip(
-                                        selected = settings.autoAnswerScope == AutoAnswerScope.ALL_QUESTIONS,
-                                        onClick = { onUpdateSettings { it.copy(autoAnswerScope = AutoAnswerScope.ALL_QUESTIONS) } },
-                                        label = { Text("所有课堂提问") }
+                                        selected = settings.audioInputStrategy == strategy,
+                                        onClick = { onUpdateSettings { it.copy(audioInputStrategy = strategy) } },
+                                        label = { Text(audioInputStrategyLabel(strategy)) }
                                     )
                                 }
-                                Text("自动回答上限：10 分钟内 ${settings.aiAutoLimitPer10Min} 次", fontWeight = FontWeight.Medium)
-                                Slider(
-                                    value = settings.aiAutoLimitPer10Min.toFloat(),
-                                    onValueChange = { value ->
-                                        onUpdateSettings { it.copy(aiAutoLimitPer10Min = value.roundToInt().coerceIn(1, 30)) }
-                                    },
-                                    valueRange = 1f..30f,
-                                    steps = 28
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            SettingSwitchRow(
+                                title = "省电识别",
+                                subtitle = "中/大档改用 2 个线程，发热和耗电更低；较旧的手机可能出现识别落后提示",
+                                checked = settings.powerSavingRecognition,
+                                onChecked = { enabled -> onUpdateSettings { it.copy(powerSavingRecognition = enabled) } }
+                            )
+                            SettingSwitchRow(
+                                title = "姓名热词（实验）",
+                                subtitle = "中/大档识别时更倾向写出你的姓名和称呼；称呼里有模型不认识的字时自动跳过。读音相近的名字无论是否开启都能识别",
+                                checked = settings.nameHotwordsEnabled,
+                                onChecked = { enabled -> onUpdateSettings { it.copy(nameHotwordsEnabled = enabled) } }
+                            )
+                            SettingSwitchRow(
+                                title = "教室远场增强",
+                                subtitle = "仅增强送入离线识别器的声音；原始 WAV 保持不变，便于复核",
+                                checked = settings.farFieldEnhancementEnabled,
+                                onChecked = { enabled ->
+                                    onUpdateSettings { it.copy(farFieldEnhancementEnabled = enabled) }
+                                }
+                            )
+                            Text(
+                                "自动模式遵循系统当前输入；外置模式会优先使用有线、USB 或蓝牙麦克风，找不到时安全回退。25 米等远距离场景仍建议把手机前移或使用更靠近老师的麦克风。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            HorizontalDivider(Modifier.padding(vertical = 10.dp))
+                            Text("下载源", fontWeight = FontWeight.Medium)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(
+                                    selected = settings.modelDownloadSource == ModelDownloadSource.AUTO,
+                                    onClick = { onUpdateSettings { it.copy(modelDownloadSource = ModelDownloadSource.AUTO) } },
+                                    label = { Text("自动选更快的") }
                                 )
-                                Text(
-                                    "面向全班的问题和误报不会再自动花费 AI 额度；达到上限后提醒照常弹出，可在提醒里点「AI 重答」手动发送。",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                FilterChip(
+                                    selected = settings.modelDownloadSource == ModelDownloadSource.GITHUB,
+                                    onClick = { onUpdateSettings { it.copy(modelDownloadSource = ModelDownloadSource.GITHUB) } },
+                                    label = { Text("GitHub 官方") }
+                                )
+                                FilterChip(
+                                    selected = settings.modelDownloadSource == ModelDownloadSource.MIRROR,
+                                    onClick = { onUpdateSettings { it.copy(modelDownloadSource = ModelDownloadSource.MIRROR) } },
+                                    label = { Text("国内镜像 hf-mirror.com") }
+                                )
+                            }
+                            Text(
+                                "两个来源的文件都会按课醒内置的 SHA-256 逐一校验，对不上就不会安装；首选来源失败时自动改用另一个。“自动”会先花约 3 秒测两边的速度，再从快的开始。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+            SettingsSection.ALERTS -> {
+                item {
+                    SectionCard("通知与震动", "仅手机提醒") {
+                        if (!alertChannelReady) {
+                            InfoCard(
+                                Icons.Rounded.Warning,
+                                "横幅通知可能被系统关闭",
+                                "请在系统通知设置里打开“课堂提醒”通道，并允许横幅、锁屏和状态栏显示。",
+                                warning = true
+                            )
+                            Spacer(Modifier.height(10.dp))
+                        }
+                        SettingSwitchRow(
+                            title = "手机震动",
+                            subtitle = "点名或提问时由手机震动提醒",
+                            checked = settings.phoneVibrationEnabled,
+                            onChecked = { value ->
+                                onUpdateSettings { it.copy(phoneVibrationEnabled = value) }
+                            }
+                        )
+                        AnimatedVisibility(settings.phoneVibrationEnabled) {
+                            Column {
+                                Spacer(Modifier.height(8.dp))
+                                Text("震动力度：${settings.vibrationStrength} / 5", fontWeight = FontWeight.Medium)
+                                Slider(
+                                    value = settings.vibrationStrength.toFloat(),
+                                    onValueChange = { value -> onUpdateSettings { it.copy(vibrationStrength = value.roundToInt().coerceIn(1, 5)) } },
+                                    valueRange = 1f..5f,
+                                    steps = 3
                                 )
                             }
                         }
                         Spacer(Modifier.height(8.dp))
+                        OutlinedButton(onClick = onTestAlert, modifier = Modifier.fillMaxWidth()) {
+                            Icon(Icons.Rounded.Notifications, null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("测试手机提醒")
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        TextButton(onClick = onOpenNotificationSettings, modifier = Modifier.fillMaxWidth()) {
+                            Text("检查课堂提醒横幅设置")
+                        }
+                        HorizontalDivider(Modifier.padding(vertical = 10.dp))
+                        Text("华为手表直连", fontWeight = FontWeight.Medium)
+                        SettingSwitchRow(
+                            title = "发送到手表",
+                            subtitle = "识别到点名/提问和 AI 回答后，通过 Wear Engine 推送到已连接的华为手表",
+                            checked = settings.wearEngineEnabled,
+                            onChecked = { value -> onUpdateSettings { it.copy(wearEngineEnabled = value) } }
+                        )
+                        SettingSwitchRow(
+                            title = "手表震动",
+                            subtitle = "手表端收到课堂提醒时按当前力度震动",
+                            checked = settings.watchVibrationEnabled,
+                            onChecked = { value -> onUpdateSettings { it.copy(watchVibrationEnabled = value) } }
+                        )
+                        OutlinedButton(onClick = onTestWearEngine, modifier = Modifier.fillMaxWidth()) {
+                            Icon(Icons.Rounded.Security, null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("测试手表直连")
+                        }
                         Text(
-                            "请求会自动附带课堂场景规则和语音识别局限：极速模型先给可直接开口的短答，强力模型再补依据与步骤。当前提醒与历史记录仍可圈选题目后重发。",
+                            wearEngineStatus,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Spacer(Modifier.height(12.dp))
-                        settings.aiProfiles.forEach { profile ->
-                            AiProfileEditor(
-                                profile = profile,
-                                apiKey = apiKeys[profile.id].orEmpty(),
-                                revealKey = revealedProfileId == profile.id,
-                                onToggleReveal = {
-                                    revealedProfileId = if (revealedProfileId == profile.id) null else profile.id
-                                },
-                                onUpdate = { updated ->
-                                    onUpdateSettings { current ->
-                                        current.copy(
-                                            aiProfiles = current.aiProfiles.map {
-                                                if (it.id == updated.id) updated else it
-                                            }
-                                        )
-                                    }
-                                },
-                                onApiKeyChange = { value -> onApiKeyChange(profile.id, value) },
-                                onDelete = {
-                                    onDeleteAiProfile(profile.id)
-                                    onUpdateSettings { current ->
-                                        current.copy(aiProfiles = current.aiProfiles.filterNot { it.id == profile.id })
-                                    }
-                                }
+                        AdvancedSection("高级：手表应用参数") {
+                            OutlinedTextField(
+                                value = settings.wearEngineWatchPackage,
+                                onValueChange = { value -> onUpdateSettings { it.copy(wearEngineWatchPackage = value.trim()) } },
+                                label = { Text("手表应用包名") },
+                                supportingText = { Text("默认：${AppSettings.DEFAULT_WATCH_PACKAGE}") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
                             )
-                            Spacer(Modifier.height(10.dp))
+                            OutlinedTextField(
+                                value = settings.wearEngineWatchFingerprint,
+                                onValueChange = { value -> onUpdateSettings { it.copy(wearEngineWatchFingerprint = value.trim()) } },
+                                label = { Text("手表 HAP 签名 SHA-256") },
+                                supportingText = { Text("必须使用正式签名 HAP 的指纹；未签名前不会发送") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
                         }
-                        OutlinedButton(
-                            onClick = {
-                                onUpdateSettings { current ->
-                                    val tier = if (current.aiProfiles.none { it.tier == AiTier.STRONG }) {
-                                        AiTier.STRONG
-                                    } else AiTier.FAST
-                                    current.copy(
-                                        aiProfiles = current.aiProfiles + AiProfile(
-                                            id = UUID.randomUUID().toString(),
-                                            tier = tier,
-                                            baseUrl = "",
-                                            model = "",
-                                            timeoutSeconds = if (tier == AiTier.FAST) 10 else 35
-                                        )
-                                    )
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text("＋ 添加模型") }
-                        Spacer(Modifier.height(10.dp))
-                        OutlinedTextField(
-                            value = settings.aiSystemPrompt,
-                            onValueChange = { value -> onUpdateSettings { it.copy(aiSystemPrompt = value) } },
-                            label = { Text("补充回答偏好") },
-                            supportingText = { Text("内置的课堂场景、转写纠错、防编造和极速/强力分工规则始终保留") },
-                            minLines = 4,
-                            modifier = Modifier.fillMaxWidth()
-                        )
                     }
                 }
             }
-        }
-        item {
-            SectionCard("后台驻留", "上课时保持录音与识别") {
-                InfoRow(Icons.Rounded.BatterySaver, "应用使用前台麦克风服务和 CPU 唤醒锁；通知栏会一直显示“课醒正在听课”。")
-                Spacer(Modifier.height(10.dp))
-                OutlinedButton(onClick = onOpenLiveUpdateSettings, modifier = Modifier.fillMaxWidth()) {
-                    Text("尝试启用灵动胶囊 / 实时状态")
+            SettingsSection.AI -> {
+                item {
+                    SectionCard("开关与模型", "兼容 OpenAI 风格的 Chat Completions 接口") {
+                        SettingSwitchRow(
+                            title = "启用 AI 回答",
+                            subtitle = "仅在检测到问题后发送文字上下文，不上传原始录音",
+                            checked = settings.aiEnabled,
+                            onChecked = { value -> onUpdateSettings { it.copy(aiEnabled = value) } }
+                        )
+                        AnimatedVisibility(settings.aiEnabled) {
+                            Column {
+                                Spacer(Modifier.height(10.dp))
+                                SettingSwitchRow(
+                                    title = "自动生成回答",
+                                    subtitle = "检测到问题后自动首发；之后仍可圈选原话重发",
+                                    checked = settings.autoAnswer,
+                                    onChecked = { value -> onUpdateSettings { it.copy(autoAnswer = value) } }
+                                )
+                                AnimatedVisibility(settings.autoAnswer) {
+                                    Column {
+                                        Spacer(Modifier.height(8.dp))
+                                        Text("自动回答范围", fontWeight = FontWeight.Medium)
+                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            FilterChip(
+                                                selected = settings.autoAnswerScope == AutoAnswerScope.DIRECTED_AT_ME,
+                                                onClick = { onUpdateSettings { it.copy(autoAnswerScope = AutoAnswerScope.DIRECTED_AT_ME) } },
+                                                label = { Text("只在问到我时（推荐）") }
+                                            )
+                                            FilterChip(
+                                                selected = settings.autoAnswerScope == AutoAnswerScope.ALL_QUESTIONS,
+                                                onClick = { onUpdateSettings { it.copy(autoAnswerScope = AutoAnswerScope.ALL_QUESTIONS) } },
+                                                label = { Text("所有课堂提问") }
+                                            )
+                                        }
+                                        Text("自动回答上限：10 分钟内 ${settings.aiAutoLimitPer10Min} 次", fontWeight = FontWeight.Medium)
+                                        Slider(
+                                            value = settings.aiAutoLimitPer10Min.toFloat(),
+                                            onValueChange = { value ->
+                                                onUpdateSettings { it.copy(aiAutoLimitPer10Min = value.roundToInt().coerceIn(1, 30)) }
+                                            },
+                                            valueRange = 1f..30f,
+                                            steps = 28
+                                        )
+                                        Text(
+                                            "面向全班的问题和误报不会再自动花费 AI 额度；达到上限后提醒照常弹出，可在提醒里点「AI 重答」手动发送。",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    "请求会自动附带课堂场景规则和语音识别局限：极速模型先给可直接开口的短答，强力模型再补依据与步骤。当前提醒与历史记录仍可圈选题目后重发。",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(Modifier.height(12.dp))
+                                settings.aiProfiles.forEach { profile ->
+                                    AiProfileEditor(
+                                        profile = profile,
+                                        apiKey = apiKeys[profile.id].orEmpty(),
+                                        revealKey = revealedProfileId == profile.id,
+                                        onToggleReveal = {
+                                            revealedProfileId = if (revealedProfileId == profile.id) null else profile.id
+                                        },
+                                        onUpdate = { updated ->
+                                            onUpdateSettings { current ->
+                                                current.copy(
+                                                    aiProfiles = current.aiProfiles.map {
+                                                        if (it.id == updated.id) updated else it
+                                                    }
+                                                )
+                                            }
+                                        },
+                                        onApiKeyChange = { value -> onApiKeyChange(profile.id, value) },
+                                        onDelete = {
+                                            onDeleteAiProfile(profile.id)
+                                            onUpdateSettings { current ->
+                                                current.copy(aiProfiles = current.aiProfiles.filterNot { it.id == profile.id })
+                                            }
+                                        }
+                                    )
+                                    Spacer(Modifier.height(10.dp))
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        onUpdateSettings { current ->
+                                            val tier = if (current.aiProfiles.none { it.tier == AiTier.STRONG }) {
+                                                AiTier.STRONG
+                                            } else AiTier.FAST
+                                            current.copy(
+                                                aiProfiles = current.aiProfiles + AiProfile(
+                                                    id = UUID.randomUUID().toString(),
+                                                    tier = tier,
+                                                    baseUrl = "",
+                                                    model = "",
+                                                    timeoutSeconds = if (tier == AiTier.FAST) 10 else 35
+                                                )
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("＋ 添加模型") }
+                                Spacer(Modifier.height(10.dp))
+                                OutlinedTextField(
+                                    value = settings.aiSystemPrompt,
+                                    onValueChange = { value -> onUpdateSettings { it.copy(aiSystemPrompt = value) } },
+                                    label = { Text("补充回答偏好") },
+                                    supportingText = { Text("内置的课堂场景、转写纠错、防编造和极速/强力分工规则始终保留") },
+                                    minLines = 4,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    }
                 }
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "课醒会按 Android 实时通知规范请求在顶部显示听课状态；是否显示成胶囊样式由手机系统决定。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(10.dp))
-                OutlinedButton(onClick = onOpenBatterySettings, modifier = Modifier.fillMaxWidth()) {
-                    Text("打开电池优化设置")
+            }
+            SettingsSection.SYSTEM -> {
+                item {
+                    SectionCard("后台驻留", "上课时保持录音与识别") {
+                        InfoRow(Icons.Rounded.BatterySaver, "应用使用前台麦克风服务和 CPU 唤醒锁；通知栏会一直显示“课醒正在听课”。")
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedButton(onClick = onOpenLiveUpdateSettings, modifier = Modifier.fillMaxWidth()) {
+                            Text("尝试启用灵动胶囊 / 实时状态")
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "课醒会按 Android 实时通知规范请求在顶部显示听课状态；是否显示成胶囊样式由手机系统决定。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedButton(onClick = onOpenBatterySettings, modifier = Modifier.fillMaxWidth()) {
+                            Text("打开电池优化设置")
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text("荣耀、华为、小米等手机建议把课醒设为“允许后台活动/手动管理”，否则锁屏较久后仍可能被系统结束。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
-                Spacer(Modifier.height(6.dp))
-                Text("荣耀、华为、小米等手机建议把课醒设为“允许后台活动/手动管理”，否则锁屏较久后仍可能被系统结束。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                item {
+                    SectionCard("权限与存储", "当前录音 ${recordings.size} 个，共 ${formatBytes(totalBytes)}") {
+                        PermissionRow("麦克风", hasAudioPermission, onFix = onRequestPermissions)
+                        PermissionRow("通知", hasNotificationPermission, onFix = onRequestPermissions)
+                        PermissionRow("课堂提醒横幅", alertChannelReady, onFix = onOpenNotificationSettings, fixLabel = "去设置")
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(onClick = onOpenNotificationSettings, modifier = Modifier.fillMaxWidth()) { Text("打开系统通知设置") }
+                        Spacer(Modifier.height(8.dp))
+                        SettingSwitchRow(
+                            title = "课后压缩录音",
+                            subtitle = "下课后在后台把 WAV 压缩为 AAC（约 14 MB/小时，WAV 约 110 MB/小时）；电量低或正在听课时不压缩",
+                            checked = settings.compressRecordings,
+                            onChecked = { value -> onUpdateSettings { it.copy(compressRecordings = value) } }
+                        )
+                        SettingSwitchRow(
+                            title = "压缩后删除 WAV 原件",
+                            subtitle = "压缩副本核对时长无误后才删除；关闭时两份都保留，可在记录页手动释放",
+                            checked = settings.deleteWavAfterCompression,
+                            onChecked = { value -> onUpdateSettings { it.copy(deleteWavAfterCompression = value) } }
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text("原始录音和课堂文字不会自动到期；请定期检查占用，并在历史记录中手动导出或删除。", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
             }
-        }
-        item {
-            SectionCard("权限与存储", "当前录音 ${recordings.size} 个，共 ${formatBytes(totalBytes)}") {
-                PermissionRow("麦克风", hasAudioPermission)
-                PermissionRow("通知", hasNotificationPermission)
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton(onClick = onOpenNotificationSettings, modifier = Modifier.fillMaxWidth()) { Text("打开系统通知设置") }
-                Spacer(Modifier.height(8.dp))
-                SettingSwitchRow(
-                    title = "课后压缩录音",
-                    subtitle = "下课后在后台把 WAV 压缩为 AAC（约 14 MB/小时，WAV 约 110 MB/小时）；电量低或正在听课时不压缩",
-                    checked = settings.compressRecordings,
-                    onChecked = { value -> onUpdateSettings { it.copy(compressRecordings = value) } }
-                )
-                SettingSwitchRow(
-                    title = "压缩后删除 WAV 原件",
-                    subtitle = "压缩副本核对时长无误后才删除；关闭时两份都保留，可在记录页手动释放",
-                    checked = settings.deleteWavAfterCompression,
-                    onChecked = { value -> onUpdateSettings { it.copy(deleteWavAfterCompression = value) } }
-                )
-                Spacer(Modifier.height(8.dp))
-                Text("原始录音和课堂文字不会自动到期；请定期检查占用，并在历史记录中手动导出或删除。", style = MaterialTheme.typography.bodySmall)
-            }
-        }
-        item {
-            InfoCard(
-                Icons.Rounded.Security,
-                "使用边界",
-                "本应用用于课堂参与辅助和避免漏听点名，不应在考试、测验或明确禁止电子设备的场景中使用。录音前请遵守学校和课堂规则。"
-            )
         }
     }
 }
@@ -793,6 +863,108 @@ internal fun AiProfileEditor(
             TextButton(onClick = onDelete, modifier = Modifier.align(Alignment.End)) {
                 Text("删除此模型", color = MaterialTheme.colorScheme.error)
             }
+        }
+    }
+}
+
+/** The settings sub-pages; the overview links to each. */
+internal enum class SettingsSection(val title: String, val icon: ImageVector) {
+    IDENTITY("身份与提醒规则", Icons.Rounded.Person),
+    TRANSCRIPTION("语音转写与离线模型", Icons.Rounded.GraphicEq),
+    ALERTS("通知、震动与手表", Icons.Rounded.Notifications),
+    AI("AI 回答", Icons.Rounded.AutoAwesome),
+    SYSTEM("后台、权限与存储", Icons.Rounded.BatterySaver)
+}
+
+/** One line under each overview entry showing its current state. */
+internal fun settingsSummary(
+    section: SettingsSection,
+    settings: AppSettings,
+    modelStates: Map<OfflineModelPack, ModelDownloadState>,
+    recordingCount: Int,
+    totalBytes: Long
+): String = when (section) {
+    SettingsSection.IDENTITY ->
+        "${settings.displayName.ifBlank { "未填写姓名" }} · 灵敏度 ${sensitivityLabel(settings.sensitivity)}"
+    SettingsSection.TRANSCRIPTION -> {
+        val pack = when (settings.transcriptionModelSize) {
+            TranscriptionModelSize.SMALL -> null
+            TranscriptionModelSize.MEDIUM -> OfflineModelPack.MEDIUM
+            TranscriptionModelSize.LARGE -> OfflineModelPack.LARGE
+        }
+        val size = when (settings.transcriptionModelSize) {
+            TranscriptionModelSize.SMALL -> "小档"
+            TranscriptionModelSize.MEDIUM -> "中档"
+            TranscriptionModelSize.LARGE -> "大档"
+        }
+        if (pack == null) "$size · 内置" else "$size · ${modelPhaseLabel(modelStates[pack]?.phase ?: ModelDownloadPhase.NOT_DOWNLOADED)}"
+    }
+    SettingsSection.ALERTS -> listOfNotNull(
+        if (settings.phoneVibrationEnabled) "震动力度 ${settings.vibrationStrength}" else "手机不震动",
+        if (settings.wearEngineEnabled) "发送到手表" else null
+    ).joinToString(" · ")
+    SettingsSection.AI -> when {
+        !settings.aiEnabled -> "未开启"
+        settings.autoAnswer -> "已开启 · ${settings.aiProfiles.size} 个模型 · 自动回答"
+        else -> "已开启 · ${settings.aiProfiles.size} 个模型"
+    }
+    SettingsSection.SYSTEM -> "录音 $recordingCount 个 · ${formatBytes(totalBytes)}"
+}
+
+@Composable
+private fun SettingsNavRow(section: SettingsSection, summary: String, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 64.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = Spacing.lg, vertical = Spacing.md),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Surface(
+            shape = MaterialTheme.shapes.small,
+            color = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+        ) {
+            Icon(section.icon, null, Modifier.padding(Spacing.sm).size(24.dp))
+        }
+        Spacer(Modifier.width(Spacing.lg))
+        Column(Modifier.weight(1f)) {
+            Text(section.title, style = MaterialTheme.typography.titleSmall)
+            Text(
+                summary,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Icon(
+            Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+/** Collapsed block for engineering parameters most students never need to change. */
+@Composable
+internal fun AdvancedSection(title: String, content: @Composable ColumnScope.() -> Unit) {
+    var expanded by rememberSaveable(title) { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth()) {
+        HorizontalDivider(Modifier.padding(vertical = Spacing.sm), color = MaterialTheme.colorScheme.outlineVariant)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clickable(onClickLabel = if (expanded) "收起" else "展开") { expanded = !expanded },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null)
+        }
+        AnimatedVisibility(expanded) {
+            Column(content = content)
         }
     }
 }

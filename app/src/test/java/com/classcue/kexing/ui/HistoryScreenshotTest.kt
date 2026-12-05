@@ -89,6 +89,8 @@ class HistoryScreenshotTest {
                             SearchHit(SearchHit.Kind.EVENT, 9, alert.createdAt, alert.transcript, alert.answer, "微观经济学", recording)
                         )
                     },
+                    openedLesson = null,
+                    onOpenLesson = {},
                     initialQuery = "机会成本"
                 )
             }
