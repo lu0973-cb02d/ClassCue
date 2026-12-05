@@ -15,6 +15,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -22,6 +23,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.FileProvider
 import androidx.core.content.edit
 import androidx.lifecycle.lifecycleScope
+import com.classcue.kexing.data.BackupRunner
 import com.classcue.kexing.data.FeedbackCorpus
 import com.classcue.kexing.data.MarkdownExporter
 import com.classcue.kexing.engine.ClassCueRuntime
@@ -46,6 +48,9 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     private enum class PendingAction { NONE, START, TEST, FIX }
@@ -54,6 +59,13 @@ class MainActivity : ComponentActivity() {
     private var permissionRequestedAt = 0L
     private val permissionEpoch = mutableIntStateOf(0)
     private val apiKeysState = mutableStateOf<Map<String, String>>(emptyMap())
+    private var backupIncludesRecordings = false
+    private val createBackupLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri -> uri?.let { BackupRunner.backup(this, it, backupIncludesRecordings) } }
+    private val openBackupLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> uri?.let { BackupRunner.restore(this, it) } }
     private val wearEngineStatusState = mutableStateOf("尚未测试 Wear Engine 直连")
     /** Set when a class reminder notification is tapped; the listen screen then confirms the course. */
     private val courseConfirmRequest = mutableStateOf<String?>(null)
@@ -85,9 +97,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         handleReminderIntent(intent)
-        apiKeysState.value = ClassCueApplication.settingsStore.settings.value.aiProfiles.associate { profile ->
-            profile.id to ClassCueApplication.secretStore.getApiKey(profile.id)
-        }
+        backupIncludesRecordings = savedInstanceState?.getBoolean(STATE_BACKUP_RECORDINGS) ?: false
+        loadApiKeys()
         setContent {
             permissionEpoch.intValue
             val session by ClassCueRuntime.session.collectAsState()
@@ -96,6 +107,11 @@ class MainActivity : ComponentActivity() {
             val transcripts by ClassCueApplication.historyStore.transcripts.collectAsState()
             val lessonSummaries by ClassCueApplication.historyStore.lessonSummaries.collectAsState()
             val feedbackStats by ClassCueApplication.historyStore.feedbackStats.collectAsState()
+            val backupStatus by BackupRunner.status.collectAsState()
+            LaunchedEffect(backupStatus) {
+                // A restore can bring other AI profiles; show the keys this phone has for them.
+                if (backupStatus is BackupRunner.Status.Done) loadApiKeys()
+            }
             val recordings by ClassCueApplication.recordingRepository.recordings.collectAsState()
             val modelStates by ClassCueApplication.modelRepository.states.collectAsState()
             val interruptedSession by SessionRecovery.interrupted.collectAsState()
@@ -173,7 +189,17 @@ class MainActivity : ComponentActivity() {
                         lifecycleScope.launch(Dispatchers.IO) { ClassCueApplication.historyStore.setMissedCall(id, missed) }
                     },
                     feedbackStats = feedbackStats,
-                    onExportFeedback = { exportFeedback() }
+                    onExportFeedback = { exportFeedback() },
+                    backupStatus = backupStatus,
+                    onBackup = { includeRecordings ->
+                        backupIncludesRecordings = includeRecordings
+                        val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.CHINA).format(Date())
+                        createBackupLauncher.launch("课醒备份_$stamp.zip")
+                    },
+                    onRestore = {
+                        openBackupLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+                    },
+                    onDismissBackupStatus = { BackupRunner.dismiss() }
                 )
                 readinessIssues.value?.let { issues ->
                     StartReadinessDialog(
@@ -477,6 +503,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_BACKUP_RECORDINGS, backupIncludesRecordings)
+    }
+
+    private fun loadApiKeys() {
+        apiKeysState.value = ClassCueApplication.settingsStore.settings.value.aiProfiles.associate { profile ->
+            profile.id to ClassCueApplication.secretStore.getApiKey(profile.id)
+        }
+    }
+
     private fun exportFeedback() {
         lifecycleScope.launch {
             runCatching {
@@ -556,5 +593,6 @@ class MainActivity : ComponentActivity() {
     private companion object {
         const val READINESS_PREFS = "start_readiness"
         const val KEY_ACKNOWLEDGED = "acknowledged"
+        const val STATE_BACKUP_RECORDINGS = "backup_includes_recordings"
     }
 }

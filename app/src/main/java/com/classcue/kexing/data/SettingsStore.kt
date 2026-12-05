@@ -25,6 +25,12 @@ class SettingsStore(context: Context) {
         _settings.value = value
     }
 
+    /** Picks up settings written straight to the preference file, as a restore does. */
+    @Synchronized
+    fun reloadFromDisk() {
+        _settings.value = read()
+    }
+
     private fun read(): AppSettings = AppSettings(
         courseName = prefs.getString("course_name", "").orEmpty(),
         displayName = prefs.getString("display_name", "").orEmpty(),

@@ -19,6 +19,9 @@ import com.classcue.kexing.model.SearchHit
 import com.classcue.kexing.model.TranscriptRecord
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 internal const val LEGACY_DAY_MS = 86_400_000L
 
@@ -55,7 +58,27 @@ class HistoryStore(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, 
         private const val DATABASE_VERSION = HistorySchema.DATABASE_VERSION
         private const val EVENT_PREVIEW_LIMIT = "300"
         private const val TRANSCRIPT_PREVIEW_LIMIT = "2000"
+
+        /** Throws with a message for the student unless [file] is a history this version can open. */
+        fun checkRestorable(file: File) {
+            val opened = runCatching {
+                SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE)
+            }.getOrElse { error("备份里的课堂记录已损坏") }
+            opened.use { db ->
+                check(db.version in 1..DATABASE_VERSION) { "备份里的课堂记录来自更新版本的课醒，请先升级" }
+                val tables = db.rawQuery("SELECT name FROM sqlite_master WHERE type = 'table'", null).use { cursor ->
+                    buildSet { while (cursor.moveToNext()) add(cursor.getString(0)) }
+                }
+                check("events" in tables && "transcripts" in tables) { "备份里的课堂记录已损坏" }
+                val integrity = db.rawQuery("PRAGMA quick_check", null).use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getString(0) else null
+                }
+                check(integrity == "ok") { "备份里的课堂记录已损坏" }
+            }
+        }
     }
+
+    private val databaseFile: File = context.getDatabasePath(DATABASE_NAME)
 
     private val _events = MutableStateFlow<List<HistoryEvent>>(emptyList())
     val events: StateFlow<List<HistoryEvent>> = _events
@@ -354,6 +377,39 @@ class HistoryStore(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, 
             delete("transcripts", null, null)
             delete("lessons", null, null)
         }
+        reload()
+    }
+
+    /** Writes a consistent copy of the whole history to [target]; readers are not blocked. */
+    fun snapshotTo(target: File) {
+        target.delete()
+        writableDatabase.execSQL("VACUUM INTO ?", arrayOf(target.absolutePath))
+    }
+
+    /**
+     * Replaces the whole history with [staged], a file that passed [checkRestorable]. The current
+     * history is first copied to [previous], so a mistaken restore can be undone by hand.
+     */
+    @Synchronized
+    fun replaceWith(staged: File, previous: File) {
+        previous.parentFile?.mkdirs()
+        snapshotTo(previous)
+        val incoming = File(databaseFile.path + ".restoring")
+        staged.copyTo(incoming, overwrite = true)
+        close()
+        listOf("-wal", "-shm", "-journal").forEach { File(databaseFile.path + it).delete() }
+        try {
+            Files.move(
+                incoming.toPath(), databaseFile.toPath(),
+                StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING
+            )
+        } catch (error: Exception) {
+            incoming.delete()
+            reload()
+            throw IllegalStateException("无法替换课堂记录", error)
+        }
+        // A read on another thread may have reopened the old file in the meantime.
+        close()
         reload()
     }
 

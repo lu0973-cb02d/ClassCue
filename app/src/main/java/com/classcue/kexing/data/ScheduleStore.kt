@@ -23,6 +23,12 @@ class ScheduleStore(context: Context) {
         _timetable.value = value
     }
 
+    /** Picks up a timetable written straight to the preference file, as a restore does. */
+    @Synchronized
+    fun reloadFromDisk() {
+        _timetable.value = TimetableCodec.decode(prefs.getString(KEY, null))
+    }
+
     private companion object {
         const val KEY = "timetable_v1"
     }

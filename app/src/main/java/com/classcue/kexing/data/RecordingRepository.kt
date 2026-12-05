@@ -5,6 +5,7 @@ import com.classcue.kexing.model.RecordingInfo
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
+import java.io.InputStream
 
 class RecordingRepository(private val context: Context) {
     private val _recordings = MutableStateFlow<List<RecordingInfo>>(emptyList())
@@ -26,6 +27,25 @@ class RecordingRepository(private val context: Context) {
     fun newSessionFile(now: Long = System.currentTimeMillis()): File {
         val filename = "class_${now}.wav"
         return File(directory, filename)
+    }
+
+    /** Finished recordings (WAV and compressed copies), for a backup. */
+    @Synchronized
+    fun backupFiles(): List<File> = files.groups().flatMap { listOfNotNull(it.wav, it.compressed) }
+
+    /** Adds a recording from a backup; one already here with the same name is kept as it is. */
+    @Synchronized
+    fun restore(name: String, input: InputStream): Boolean {
+        val target = File(directory, name)
+        if (target.exists()) return false
+        val temp = File(directory, "$name.restoring")
+        try {
+            temp.outputStream().use { input.copyTo(it) }
+            check(temp.renameTo(target)) { "无法保存录音 $name" }
+        } finally {
+            temp.delete()
+        }
+        return true
     }
 
     @Synchronized

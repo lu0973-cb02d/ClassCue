@@ -36,6 +36,7 @@ import com.classcue.kexing.engine.InterruptedSession
 import com.classcue.kexing.engine.SessionPhase
 import com.classcue.kexing.engine.SessionState
 import com.classcue.kexing.model.AppSettings
+import com.classcue.kexing.data.BackupRunner
 import com.classcue.kexing.model.CueFeedback
 import com.classcue.kexing.model.FeedbackStats
 import com.classcue.kexing.model.HistoryEvent
@@ -107,7 +108,11 @@ fun ClassCueRoot(
     onEventFeedback: (Long, CueFeedback) -> Unit = { _, _ -> },
     onMarkMissed: (Long, Boolean) -> Unit = { _, _ -> },
     feedbackStats: FeedbackStats = FeedbackStats(),
-    onExportFeedback: () -> Unit = {}
+    onExportFeedback: () -> Unit = {},
+    backupStatus: BackupRunner.Status = BackupRunner.Status.Idle,
+    onBackup: (Boolean) -> Unit = {},
+    onRestore: () -> Unit = {},
+    onDismissBackupStatus: () -> Unit = {}
 ) {
     var destination by rememberSaveable { mutableStateOf(Destination.LISTEN) }
     // Second-level pages. They are saved by key so rotation or process recreation reopens them.
@@ -295,7 +300,11 @@ fun ClassCueRoot(
                 onOpenBatterySettings = onOpenBatterySettings,
                 onRequestPermissions = onRequestPermissions,
                 feedbackStats = feedbackStats,
-                onExportFeedback = onExportFeedback
+                onExportFeedback = onExportFeedback,
+                backupStatus = backupStatus,
+                onBackup = onBackup,
+                onRestore = onRestore,
+                onDismissBackupStatus = onDismissBackupStatus
             )
         }
     }

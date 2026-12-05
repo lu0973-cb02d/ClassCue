@@ -2,6 +2,8 @@
 
 package com.classcue.kexing.ui
 
+import androidx.compose.material3.AlertDialog
+import com.classcue.kexing.data.BackupRunner
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.ColumnScope
@@ -30,6 +32,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BatterySaver
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Notifications
@@ -226,7 +230,11 @@ internal fun SettingsScreen(
     onOpenBatterySettings: () -> Unit,
     onRequestPermissions: () -> Unit,
     feedbackStats: FeedbackStats = FeedbackStats(),
-    onExportFeedback: () -> Unit = {}
+    onExportFeedback: () -> Unit = {},
+    backupStatus: BackupRunner.Status = BackupRunner.Status.Idle,
+    onBackup: (includeRecordings: Boolean) -> Unit = {},
+    onRestore: () -> Unit = {},
+    onDismissBackupStatus: () -> Unit = {}
 ) {
     var name by remember(settings.displayName) { mutableStateOf(settings.displayName) }
     var studentId by remember(settings.studentId) { mutableStateOf(settings.studentId) }
@@ -799,8 +807,88 @@ internal fun SettingsScreen(
                         Text("原始录音和课堂文字不会自动到期；请定期检查占用，并在历史记录中手动导出或删除。", style = MaterialTheme.typography.bodySmall)
                     }
                 }
+                item {
+                    BackupCard(
+                        recordingCount = recordings.size,
+                        recordingBytes = totalBytes,
+                        status = backupStatus,
+                        restoreEnabled = modelDeletionEnabled,
+                        onBackup = onBackup,
+                        onRestore = onRestore,
+                        onDismissStatus = onDismissBackupStatus
+                    )
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun BackupCard(
+    recordingCount: Int,
+    recordingBytes: Long,
+    status: BackupRunner.Status,
+    restoreEnabled: Boolean,
+    onBackup: (Boolean) -> Unit,
+    onRestore: () -> Unit,
+    onDismissStatus: () -> Unit
+) {
+    var includeRecordings by rememberSaveable { mutableStateOf(false) }
+    var confirmRestore by rememberSaveable { mutableStateOf(false) }
+    val running = status is BackupRunner.Status.Running
+    SectionCard("备份与恢复", "换手机或重装前，把记录存成一个文件") {
+        Text(
+            "备份包含课堂文字、提醒、AI 回答、设置和课表，保存到你选择的位置。AI 的 API Key 不在备份里。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        SettingSwitchRow(
+            title = "同时备份录音",
+            subtitle = if (recordingCount == 0) "当前没有录音" else "$recordingCount 个，共 ${formatBytes(recordingBytes)}，备份文件会同样大",
+            checked = includeRecordings,
+            onChecked = { includeRecordings = it }
+        )
+        when (status) {
+            BackupRunner.Status.Idle -> Unit
+            is BackupRunner.Status.Running -> NoticeCard(Icons.Rounded.Sync, "请稍候", status.message, Tone.INFO)
+            is BackupRunner.Status.Done -> NoticeCard(
+                Icons.Rounded.CheckCircle, "完成", status.message, Tone.SUCCESS,
+                actionLabel = "知道了", onAction = onDismissStatus
+            )
+            is BackupRunner.Status.Failed -> NoticeCard(
+                Icons.Rounded.Warning, "没有完成", status.message, Tone.DANGER,
+                actionLabel = "知道了", onAction = onDismissStatus
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = { onBackup(includeRecordings) }, enabled = !running, modifier = Modifier.weight(1f)) {
+                Text("备份到文件")
+            }
+            OutlinedButton(onClick = { confirmRestore = true }, enabled = !running && restoreEnabled, modifier = Modifier.weight(1f)) {
+                Text("从备份恢复")
+            }
+        }
+        if (!restoreEnabled) {
+            Spacer(Modifier.height(6.dp))
+            Text("正在听课时不能恢复。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    if (confirmRestore) {
+        AlertDialog(
+            onDismissRequest = { confirmRestore = false },
+            title = { Text("从备份恢复？") },
+            text = {
+                Text(
+                    "手机上现有的课堂记录、设置和课表会被备份里的内容替换。备份里的录音只会补充进来，不会覆盖或删除手机上已有的录音。" +
+                        "替换前的课堂记录会在应用内另存一份。"
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { confirmRestore = false; onRestore() }) { Text("选择备份文件") }
+            },
+            dismissButton = { TextButton(onClick = { confirmRestore = false }) { Text("取消") } }
+        )
     }
 }
 
