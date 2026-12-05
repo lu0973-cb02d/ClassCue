@@ -30,6 +30,7 @@ import com.classcue.kexing.engine.ModelDownloadService
 import com.classcue.kexing.engine.OfflineModelPack
 import com.classcue.kexing.engine.SessionRecovery
 import com.classcue.kexing.engine.StartReadiness
+import com.classcue.kexing.engine.StorageGuard
 import com.classcue.kexing.engine.WearEngineBridge
 import com.classcue.kexing.model.TranscriptionModelSize
 import com.classcue.kexing.model.ArchiveFilter
@@ -262,16 +263,18 @@ class MainActivity : ComponentActivity() {
             ignoringBatteryOptimizations = getSystemService(PowerManager::class.java)
                 ?.isIgnoringBatteryOptimizations(packageName) ?: true,
             doNotDisturbBlocksAlerts = dndOn && alertChannel?.canBypassDnd() != true,
-            alertBannersEnabled = areAlertBannersEnabled()
+            alertBannersEnabled = areAlertBannersEnabled(),
+            freeStorageBytes = StorageGuard.freeBytes(this, ClassCueApplication.recordingRepository.directory)
         )
         val acknowledged = readinessPrefs().getStringSet(KEY_ACKNOWLEDGED, emptySet()).orEmpty()
-        val issues = StartReadiness.issues(inputs).filter { it.fix.name !in acknowledged }
+        val issues = StartReadiness.issues(inputs).filter { !it.fix.canBeSilenced || it.fix.name !in acknowledged }
         if (issues.isEmpty()) startListeningNow() else readinessIssues.value = issues
     }
 
     private fun acknowledgeReadiness(issues: List<StartReadiness.Issue>) {
         val prefs = readinessPrefs()
-        val acknowledged = prefs.getStringSet(KEY_ACKNOWLEDGED, emptySet()).orEmpty() + issues.map { it.fix.name }
+        val acknowledged = prefs.getStringSet(KEY_ACKNOWLEDGED, emptySet()).orEmpty() +
+            issues.filter { it.fix.canBeSilenced }.map { it.fix.name }
         prefs.edit { putStringSet(KEY_ACKNOWLEDGED, acknowledged) }
     }
 
@@ -289,6 +292,9 @@ class MainActivity : ComponentActivity() {
             StartReadiness.Fix.BATTERY_SETTINGS -> openBatterySettings()
             // The alert channel's page has the "override Do Not Disturb" switch.
             StartReadiness.Fix.DND_SETTINGS, StartReadiness.Fix.NOTIFICATION_SETTINGS -> openNotificationSettings()
+            StartReadiness.Fix.STORAGE_SETTINGS -> runCatching {
+                startActivity(Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS))
+            }
         }
     }
 

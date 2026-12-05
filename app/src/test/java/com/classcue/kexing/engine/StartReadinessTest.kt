@@ -12,8 +12,9 @@ class StartReadinessTest {
         large: Boolean = true,
         battery: Boolean = true,
         dnd: Boolean = false,
-        banners: Boolean = true
-    ) = StartReadiness.Inputs(size, medium, large, battery, dnd, banners)
+        banners: Boolean = true,
+        free: Long = Long.MAX_VALUE
+    ) = StartReadiness.Inputs(size, medium, large, battery, dnd, banners, free)
 
     @Test
     fun everythingReadyMeansNoIssues() {
@@ -48,5 +49,18 @@ class StartReadinessTest {
             ),
             fixes
         )
+    }
+
+    @Test
+    fun lowStorageIsReportedAndCannotBeSilenced() {
+        val mb = 1024L * 1024L
+        assertTrue(StartReadiness.issues(inputs(free = 600L * mb)).isEmpty())
+        val low = StartReadiness.issues(inputs(free = 300L * mb)).single()
+        assertEquals(StartReadiness.Fix.STORAGE_SETTINGS, low.fix)
+        assertTrue(low.detail.contains("分钟"))
+        val full = StartReadiness.issues(inputs(free = 50L * mb)).single()
+        assertEquals("本节课不会保存录音，提醒和转写照常进行。", full.detail)
+        assertTrue(!StartReadiness.Fix.STORAGE_SETTINGS.canBeSilenced)
+        assertTrue(StartReadiness.Fix.BATTERY_SETTINGS.canBeSilenced)
     }
 }

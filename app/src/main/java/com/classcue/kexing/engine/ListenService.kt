@@ -55,6 +55,7 @@ class ListenService : Service() {
     @Volatile private var latestCueEventId = 0L
     private val captureHealth = CaptureHealthMonitor()
     private var captureHealthJob: Job? = null
+    @Volatile private var storageLevel = StorageGuard.Level.OK
     private val aiAnswers = ConcurrentHashMap<Long, ConcurrentHashMap<String, ModelAnswer>>()
     private val aiGenerations = ConcurrentHashMap<Long, AtomicInteger>()
 
@@ -189,6 +190,7 @@ class ListenService : Service() {
             onAudioChunk = { pcm -> transcriber?.offer(pcm) },
             onRawChunk = { pcm, count -> captureHealth.onChunk(pcm, count, System.currentTimeMillis()) },
             onSilenced = { silenced -> captureHealth.onSystemSilenced(silenced) },
+            onSavingStopped = { reason -> reportSavingStopped(reason) },
             onAudioLevel = { level ->
                 val now = System.currentTimeMillis()
                 if (now - lastLevelUpdateAt >= 250L) {
@@ -327,12 +329,67 @@ class ListenService : Service() {
 
     private fun startCaptureHealthChecks() {
         captureHealthJob?.cancel()
+        storageLevel = StorageGuard.Level.OK
         captureHealthJob = scope.launch {
+            var checks = 0
             while (isActive && running.get()) {
                 delay(CAPTURE_CHECK_INTERVAL_MS)
                 if (stopping.get()) continue
                 captureHealth.check(System.currentTimeMillis())?.let(::reportCaptureHealth)
+                if (checks++ % STORAGE_CHECK_EVERY == 0) checkStorage()
             }
+        }
+    }
+
+    /** Warns once when space runs low and stops only the WAV before the disk is full. */
+    private fun checkStorage() {
+        val free = StorageGuard.freeBytes(this, ClassCueApplication.recordingRepository.directory)
+        val level = StorageGuard.level(free)
+        if (level == storageLevel) return
+        val previous = storageLevel
+        storageLevel = level
+        when (level) {
+            StorageGuard.Level.CRITICAL -> recordingEngine?.stopSavingAudio("手机剩余空间不足 100 MB")
+            StorageGuard.Level.LOW -> if (previous == StorageGuard.Level.OK) {
+                notifyStorage(
+                    title = "手机剩余空间不多",
+                    detail = "大约还能保存 ${StorageGuard.minutesLeft(free)} 分钟录音。空间用完后会停止保存录音，提醒和转写不受影响。",
+                    vibrate = false
+                )
+            }
+            StorageGuard.Level.OK -> Unit
+        }
+    }
+
+    private fun reportSavingStopped(reason: String) {
+        storageLevel = StorageGuard.Level.CRITICAL
+        notifyStorage(
+            title = "已停止保存本节录音",
+            detail = "$reason。已录的部分会保留；听课、转写和点名提醒继续进行。清理空间后，下节课会正常录音。",
+            vibrate = true
+        )
+        ClassCueRuntime.update { it.copy(statusText = "已停止保存录音 · 提醒继续") }
+        updateListeningNotification("提醒继续 · 已停止保存录音")
+    }
+
+    private fun notifyStorage(title: String, detail: String, vibrate: Boolean) {
+        val settings = ClassCueApplication.settingsStore.settings.value
+        val notification = NotificationCompat.Builder(
+            this,
+            ClassCueApplication.alertChannelId(settings.phoneVibrationEnabled)
+        )
+            .setSmallIcon(R.drawable.ic_stat_alert)
+            .setContentTitle(title)
+            .setContentText(detail)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(detail))
+            .setContentIntent(openAppIntent(NOTIFICATION_STORAGE))
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setPriority(if (vibrate) NotificationCompat.PRIORITY_MAX else NotificationCompat.PRIORITY_DEFAULT)
+            .setOnlyAlertOnce(true)
+            .build()
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_STORAGE, notification)
+        if (vibrate && settings.phoneVibrationEnabled) {
+            AlertVibration.vibrate(this, RiskLevel.MEDIUM, settings.vibrationStrength)
         }
     }
 
@@ -752,6 +809,9 @@ class ListenService : Service() {
         private const val NOTIFICATION_ACTIVE_CUE = 2100
         private const val NOTIFICATION_CAPTURE_PROBLEM = 2200
         private const val CAPTURE_CHECK_INTERVAL_MS = 2_000L
+        private const val NOTIFICATION_STORAGE = 2300
+        /** Free space is checked every 30 s (15 capture checks). */
+        private const val STORAGE_CHECK_EVERY = 15
         private const val WAKE_LOCK_TIMEOUT_MS = 8L * 60L * 60L * 1_000L
         private const val STREAM_UPDATE_MS = 700L
     }

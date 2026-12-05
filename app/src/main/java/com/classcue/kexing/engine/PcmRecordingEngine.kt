@@ -36,7 +36,9 @@ class PcmRecordingEngine(
     /** Every raw captured chunk before enhancement (buffer, valid byte count). */
     private val onRawChunk: (ByteArray, Int) -> Unit = { _, _ -> },
     /** The system started (true) or stopped (false) silencing this recording. */
-    private val onSilenced: (Boolean) -> Unit = {}
+    private val onSilenced: (Boolean) -> Unit = {},
+    /** Saving the WAV stopped (reason) while capture and recognition go on. Called once. */
+    private val onSavingStopped: (String) -> Unit = {}
 ) {
     companion object {
         const val SAMPLE_RATE = 16_000
@@ -127,7 +129,7 @@ class PcmRecordingEngine(
                 val count = record.read(buffer, 0, buffer.size, AudioRecord.READ_BLOCKING)
                 if (count > 0) {
                     onRawChunk(buffer, count)
-                    wavSink?.write(buffer, count)
+                    writeWav(buffer, count)
                     onBytesWritten(wavSink?.dataBytes ?: 0L)
                     val enhanced = enhancer.process(buffer, count)
                     onAudioLevel(enhanced.diagnostics.rawLevelPercent)
@@ -218,6 +220,27 @@ class PcmRecordingEngine(
         else -> false
     }
 
+    /**
+     * A failed write (usually a full disk) only ends the WAV file. Throwing here would end the
+     * capture loop and with it transcription and every alert for the rest of the lesson.
+     */
+    private fun writeWav(buffer: ByteArray, count: Int) {
+        val sink = wavSink ?: return
+        try {
+            sink.write(buffer, count)
+        } catch (error: java.io.IOException) {
+            stopSavingAudio("录音文件写入失败：${error.message ?: "存储空间可能已满"}")
+        }
+    }
+
+    /** Ends the WAV file now, keeping what was saved; capture and recognition continue. */
+    fun stopSavingAudio(reason: String) {
+        val sink = wavSink ?: return
+        if (sink.isClosed) return
+        runCatching { sink.close() }
+        onSavingStopped(reason)
+    }
+
     private fun finalizeRecording() {
         val sink = wavSink
         wavSink = null
@@ -247,6 +270,8 @@ class PcmRecordingEngine(
         var dataBytes: Long = 0L
             private set
         private var closed = false
+        val isClosed: Boolean
+            @Synchronized get() = closed
 
         init {
             raf.setLength(0)
@@ -264,9 +289,12 @@ class PcmRecordingEngine(
         override fun close() {
             if (closed) return
             closed = true
-            WavHeader.write(raf, dataBytes, sampleRate, channels, bitsPerSample)
-            raf.fd.sync()
-            raf.close()
+            try {
+                WavHeader.write(raf, dataBytes, sampleRate, channels, bitsPerSample)
+                raf.fd.sync()
+            } finally {
+                raf.close()
+            }
         }
     }
 }
