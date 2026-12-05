@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -17,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.FileProvider
+import androidx.core.content.edit
 import androidx.lifecycle.lifecycleScope
 import com.classcue.kexing.data.MarkdownExporter
 import com.classcue.kexing.engine.ClassCueRuntime
@@ -25,6 +27,7 @@ import com.classcue.kexing.engine.ListenService
 import com.classcue.kexing.engine.ModelDownloadService
 import com.classcue.kexing.engine.OfflineModelPack
 import com.classcue.kexing.engine.SessionRecovery
+import com.classcue.kexing.engine.StartReadiness
 import com.classcue.kexing.engine.WearEngineBridge
 import com.classcue.kexing.model.TranscriptionModelSize
 import com.classcue.kexing.model.ArchiveFilter
@@ -33,6 +36,7 @@ import com.classcue.kexing.model.LessonSummary
 import com.classcue.kexing.model.Timetable
 import com.classcue.kexing.ui.ClassCueRoot
 import com.classcue.kexing.ui.SEARCH_LIMIT
+import com.classcue.kexing.ui.StartReadinessDialog
 import com.classcue.kexing.ui.ClassCueTheme
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -48,6 +52,8 @@ class MainActivity : ComponentActivity() {
     private val wearEngineStatusState = mutableStateOf("尚未测试 Wear Engine 直连")
     /** Set when a class reminder notification is tapped; the listen screen then confirms the course. */
     private val courseConfirmRequest = mutableStateOf<String?>(null)
+    /** Problems found right before starting a lesson; non-null shows the readiness dialog. */
+    private val readinessIssues = mutableStateOf<List<StartReadiness.Issue>?>(null)
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -56,7 +62,7 @@ class MainActivity : ComponentActivity() {
         val action = pendingAction
         pendingAction = PendingAction.NONE
         when (action) {
-            PendingAction.START -> if (hasAudioPermission() && hasNotificationPermission()) startListeningNow()
+            PendingAction.START -> if (hasAudioPermission() && hasNotificationPermission()) startAfterReadinessCheck()
             PendingAction.TEST -> if (hasNotificationPermission()) testAlertNow()
             PendingAction.NONE -> Unit
         }
@@ -142,6 +148,21 @@ class MainActivity : ComponentActivity() {
                     onOpenLiveUpdateSettings = { openLiveUpdateSettings() },
                     onOpenBatterySettings = { openBatterySettings() }
                 )
+                readinessIssues.value?.let { issues ->
+                    StartReadinessDialog(
+                        issues = issues,
+                        onFix = { fix ->
+                            readinessIssues.value = null
+                            applyReadinessFix(fix)
+                        },
+                        onStart = { dontAskAgain ->
+                            if (dontAskAgain) acknowledgeReadiness(issues)
+                            readinessIssues.value = null
+                            startListeningNow()
+                        },
+                        onDismiss = { readinessIssues.value = null }
+                    )
+                }
             }
         }
     }
@@ -179,7 +200,7 @@ class MainActivity : ComponentActivity() {
 
     private fun requestStart() {
         if (hasAudioPermission() && hasNotificationPermission()) {
-            startListeningNow()
+            startAfterReadinessCheck()
             return
         }
         pendingAction = PendingAction.START
@@ -193,6 +214,54 @@ class MainActivity : ComponentActivity() {
         else {
             pendingAction = PendingAction.TEST
             permissionLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+        }
+    }
+
+    /** Starts at once, or first lists what would make this lesson run worse than expected. */
+    private fun startAfterReadinessCheck() {
+        val settings = ClassCueApplication.settingsStore.settings.value
+        val models = ClassCueApplication.modelRepository
+        val notifications = getSystemService(NotificationManager::class.java)
+        val alertChannel = notifications.getNotificationChannel(
+            ClassCueApplication.alertChannelId(settings.phoneVibrationEnabled)
+        )
+        val filter = notifications.currentInterruptionFilter
+        val dndOn = filter != NotificationManager.INTERRUPTION_FILTER_ALL &&
+            filter != NotificationManager.INTERRUPTION_FILTER_UNKNOWN
+        val inputs = StartReadiness.Inputs(
+            modelSize = settings.transcriptionModelSize,
+            mediumModelReady = models.isReady(OfflineModelPack.MEDIUM),
+            largeModelReady = models.isReady(OfflineModelPack.LARGE),
+            ignoringBatteryOptimizations = getSystemService(PowerManager::class.java)
+                ?.isIgnoringBatteryOptimizations(packageName) ?: true,
+            doNotDisturbBlocksAlerts = dndOn && alertChannel?.canBypassDnd() != true,
+            alertBannersEnabled = areAlertBannersEnabled()
+        )
+        val acknowledged = readinessPrefs().getStringSet(KEY_ACKNOWLEDGED, emptySet()).orEmpty()
+        val issues = StartReadiness.issues(inputs).filter { it.fix.name !in acknowledged }
+        if (issues.isEmpty()) startListeningNow() else readinessIssues.value = issues
+    }
+
+    private fun acknowledgeReadiness(issues: List<StartReadiness.Issue>) {
+        val prefs = readinessPrefs()
+        val acknowledged = prefs.getStringSet(KEY_ACKNOWLEDGED, emptySet()).orEmpty() + issues.map { it.fix.name }
+        prefs.edit { putStringSet(KEY_ACKNOWLEDGED, acknowledged) }
+    }
+
+    private fun readinessPrefs() = getSharedPreferences(READINESS_PREFS, MODE_PRIVATE)
+
+    private fun applyReadinessFix(fix: StartReadiness.Fix) {
+        when (fix) {
+            StartReadiness.Fix.DOWNLOAD_MODEL -> {
+                val models = ClassCueApplication.modelRepository
+                // The large mode runs on top of the medium streaming model, so that comes first.
+                val pack = if (!models.isReady(OfflineModelPack.MEDIUM)) OfflineModelPack.MEDIUM else OfflineModelPack.LARGE
+                downloadModel(pack)
+                Toast.makeText(this, "已开始在后台下载，可在设置里查看进度", Toast.LENGTH_SHORT).show()
+            }
+            StartReadiness.Fix.BATTERY_SETTINGS -> openBatterySettings()
+            // The alert channel's page has the "override Do Not Disturb" switch.
+            StartReadiness.Fix.DND_SETTINGS, StartReadiness.Fix.NOTIFICATION_SETTINGS -> openNotificationSettings()
         }
     }
 
@@ -404,5 +473,10 @@ class MainActivity : ComponentActivity() {
         }.onFailure {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
         }
+    }
+
+    private companion object {
+        const val READINESS_PREFS = "start_readiness"
+        const val KEY_ACKNOWLEDGED = "acknowledged"
     }
 }
