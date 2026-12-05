@@ -277,6 +277,12 @@ internal fun SettingsScreen(
                     valueRange = 1f..5f,
                     steps = 3
                 )
+                SettingSwitchRow(
+                    title = "句子未说完就提醒",
+                    subtitle = "听到完整姓名或学号加点名用语、或强提醒词，并且识别结果连续两次都保持不变时，不等老师停顿就提醒；读音相近的名字仍等整句识别完",
+                    checked = settings.fastPartialAlerts,
+                    onChecked = { enabled -> onUpdateSettings { it.copy(fastPartialAlerts = enabled) } }
+                )
                 Text("点名前回溯：${settings.contextBeforeSeconds} 秒", fontWeight = FontWeight.Medium)
                 Slider(
                     value = settings.contextBeforeSeconds.toFloat(),
@@ -313,7 +319,7 @@ internal fun SettingsScreen(
             }
         }
         item {
-            SectionCard("语音转写", "荣耀兼容模式 · 离线中文") {
+            SectionCard("语音转写", "离线中文识别 · 不上传声音") {
                 val mediumState = modelStates[OfflineModelPack.MEDIUM]
                     ?: ModelDownloadState(OfflineModelPack.MEDIUM, ModelDownloadPhase.NOT_DOWNLOADED)
                 val largeState = modelStates[OfflineModelPack.LARGE]
@@ -654,7 +660,7 @@ internal fun SettingsScreen(
                     Text("打开电池优化设置")
                 }
                 Spacer(Modifier.height(6.dp))
-                Text("荣耀 MagicOS 建议把课醒设为“允许后台活动/手动管理”，否则锁屏较久后仍可能被系统结束。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("荣耀、华为、小米等手机建议把课醒设为“允许后台活动/手动管理”，否则锁屏较久后仍可能被系统结束。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         item {

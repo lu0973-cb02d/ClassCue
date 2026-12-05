@@ -69,7 +69,12 @@ data class AppSettings(
     val aiSystemPrompt: String = DEFAULT_PROMPT,
     val eventCooldownSeconds: Int = 15,
     val contextBeforeSeconds: Int = 60,
-    val followupWindowSeconds: Int = 60
+    val followupWindowSeconds: Int = 60,
+    /**
+     * Alert before the sentence ends when a partial result has carried strong evidence (full name
+     * or student ID with a call cue, or a strong keyword) for two updates in a row.
+     */
+    val fastPartialAlerts: Boolean = true
 ) {
     fun classifierConfig(): ClassifierConfig = ClassifierConfig(
         displayName,

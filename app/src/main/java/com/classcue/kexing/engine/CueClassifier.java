@@ -114,7 +114,7 @@ public final class CueClassifier {
             NameSoundMatcher sounds
     ) {
         String name = normalize(config.displayName);
-        if (!config.studentId.isEmpty() && text.contains(normalize(config.studentId))) {
+        if (mentionsStudentId(text, normalize(config.studentId))) {
             return IdentityMatch.STUDENT_ID;
         }
         if (tokenMatch(text, name, callContext)) return IdentityMatch.EXACT_NAME;
@@ -129,6 +129,31 @@ public final class CueClassifier {
             if (alias.length() >= 2 && sounds.soundsLike(text, alias)) return IdentityMatch.SOUNDS_LIKE_ALIAS;
         }
         return IdentityMatch.NONE;
+    }
+
+    /**
+     * Speech recognition writes spoken digits as Chinese numerals ("二零二三…"), so a numeric
+     * student ID is also looked for after mapping those numerals to digits.
+     */
+    static boolean mentionsStudentId(String text, String studentId) {
+        if (studentId.isEmpty()) return false;
+        if (text.contains(studentId)) return true;
+        if (!studentId.chars().allMatch(Character::isDigit)) return false;
+        StringBuilder digits = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            int index = CHINESE_DIGITS.indexOf(c);
+            digits.append(index >= 0 ? CHINESE_DIGIT_VALUES.charAt(index) : c);
+        }
+        return digits.indexOf(studentId) >= 0;
+    }
+
+    private static final String CHINESE_DIGITS = "零〇洞一幺二两三四五六七八九";
+    private static final String CHINESE_DIGIT_VALUES = "00011223456789";
+
+    /** Returns whether text contains a built-in roll-call or call-on-student expression. */
+    public static boolean containsCallCue(String rawText) {
+        return containsAny(normalize(rawText), ClassroomCueLexicon.CALL_CUES);
     }
 
     private static boolean soundsAlike(IdentityMatch identity) {

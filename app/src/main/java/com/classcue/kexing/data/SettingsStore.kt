@@ -85,7 +85,8 @@ class SettingsStore(context: Context) {
         aiSystemPrompt = prefs.getString("ai_prompt", AppSettings.DEFAULT_PROMPT).orEmpty(),
         eventCooldownSeconds = prefs.getInt("cooldown", 15).coerceIn(5, 120),
         contextBeforeSeconds = prefs.getInt("context_before", 60).coerceIn(30, 120),
-        followupWindowSeconds = prefs.getInt("followup_window", 60).coerceIn(30, 120)
+        followupWindowSeconds = prefs.getInt("followup_window", 60).coerceIn(30, 120),
+        fastPartialAlerts = prefs.getBoolean("fast_partial_alerts", true)
     )
 
     private fun write(value: AppSettings) {
@@ -122,6 +123,7 @@ class SettingsStore(context: Context) {
             .putInt("cooldown", value.eventCooldownSeconds)
             .putInt("context_before", value.contextBeforeSeconds)
             .putInt("followup_window", value.followupWindowSeconds)
+            .putBoolean("fast_partial_alerts", value.fastPartialAlerts)
             .apply()
     }
 

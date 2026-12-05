@@ -9,8 +9,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.IBinder
 import android.os.PowerManager
-import android.os.VibrationEffect
-import android.os.VibratorManager
 import androidx.core.app.NotificationCompat
 import com.classcue.kexing.ClassCueApplication
 import com.classcue.kexing.MainActivity
@@ -18,7 +16,6 @@ import com.classcue.kexing.R
 import com.classcue.kexing.data.RecordingCompressionJob
 import com.classcue.kexing.model.AppSettings
 import com.classcue.kexing.model.AiTier
-import com.classcue.kexing.model.AutoAnswerScope
 import com.classcue.kexing.model.HistoryEvent
 import com.classcue.kexing.model.TranscriptRecord
 import com.classcue.kexing.model.TranscriptionModelSize
@@ -27,10 +24,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import java.io.File
-import java.util.ArrayDeque
-import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -41,7 +36,12 @@ class ListenService : Service() {
     private val running = AtomicBoolean(false)
     /** Set while the lesson is being closed on a background thread; new alerts are suppressed. */
     private val stopping = AtomicBoolean(false)
-    private val recentUtterances = ArrayDeque<TranscriptLine>()
+    /** Alert policy; called from the recognizer thread. */
+    private val cueEngine by lazy { CueEngine(AndroidPinyin.matcher()) }
+    /** Saves finished sentences off the recognizer thread so a busy database never delays an alert. */
+    private val historyWriter = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "classcue-history-writer")
+    }
     @Volatile private var transcriber: TranscriberEngine? = null
     @Volatile private var recordingEngine: PcmRecordingEngine? = null
     private var wakeLock: PowerManager.WakeLock? = null
@@ -49,11 +49,7 @@ class ListenService : Service() {
     private var sessionCourseName = ""
     @Volatile private var lastLevelUpdateAt = 0L
     @Volatile private var lastDiagnosticsUpdateAt = 0L
-    private var lastAlertAt = 0L
-    private var lastAlertKey = ""
-    private var identityArmedUntil = 0L
     @Volatile private var latestCueEventId = 0L
-    private var autoAiLimiter: Pair<Int, SlidingWindowLimiter>? = null
     private val aiAnswers = ConcurrentHashMap<Long, ConcurrentHashMap<String, ModelAnswer>>()
     private val aiGenerations = ConcurrentHashMap<Long, AtomicInteger>()
 
@@ -89,10 +85,7 @@ class ListenService : Service() {
 
     private fun startSession() {
         if (!running.compareAndSet(false, true)) return
-        synchronized(recentUtterances) { recentUtterances.clear() }
-        identityArmedUntil = 0L
-        lastAlertAt = 0L
-        lastAlertKey = ""
+        cueEngine.reset()
         lastLevelUpdateAt = 0L
         lastDiagnosticsUpdateAt = 0L
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -172,7 +165,7 @@ class ListenService : Service() {
                 onFinal = { text -> if (running.get()) processTranscript(text, isFinal = true) },
                 onFallback = {
                     recognizerLabel.set("小档 · 自动兼容")
-                    ClassCueRuntime.update { it.copy(recognizerMode = "小档 · 自动兼容 · 荣耀") }
+                    ClassCueRuntime.update { it.copy(recognizerMode = "小档 · 自动兼容 · ${inputRouteLabel.get()}") }
                 },
                 onError = onError
             )
@@ -321,137 +314,73 @@ class ListenService : Service() {
     private fun processTranscript(rawText: String, isFinal: Boolean) {
         val text = rawText.trim()
         if (text.isBlank()) return
-        if (isFinal) {
-            val timestamp = System.currentTimeMillis()
-            synchronized(recentUtterances) {
-                recentUtterances.addLast(TranscriptLine(text, timestamp, true))
-            }
-            ClassCueApplication.historyStore.insertTranscript(
-                TranscriptRecord(
-                    createdAt = timestamp,
-                    text = text,
-                    recordingName = recordingEngine?.recordingFileName,
-                    courseName = sessionCourseName
-                )
-            )
-            val cutoff = timestamp - ClassCueApplication.settingsStore.settings.value.contextBeforeSeconds * 1_000L
-            synchronized(recentUtterances) {
-                while (recentUtterances.isNotEmpty() && recentUtterances.first.timestamp < cutoff) {
-                    recentUtterances.removeFirst()
-                }
-            }
-            ClassCueRuntime.update { current ->
-                current.copy(
-                    partialText = "",
-                    transcript = (current.transcript + TranscriptLine(text, timestamp, true)).takeLast(12)
-                )
-            }
-        } else {
-            // Partial ASR is useful for the live transcript, but it is not stable enough
-            // for a notification: a single garbled syllable can temporarily resemble a
-            // name or a strong keyword in a noisy classroom.
-            if (!stopping.get()) ClassCueRuntime.update { it.copy(partialText = text) }
+        val now = System.currentTimeMillis()
+        val settings = ClassCueApplication.settingsStore.settings.value
+        if (!isFinal) {
+            // The lesson is already being closed; keep the text but do not alert any more.
+            if (stopping.get()) return
+            ClassCueRuntime.update { it.copy(partialText = text) }
+            val alert = cueEngine.onPartial(text, now, CueEngine.Settings.from(settings))?.alert ?: return
+            ClassCueRuntime.update { it.copy(lastCue = alert.result) }
+            deliverAlert(alert, now, settings)
             return
         }
-        // The lesson is already being closed; keep the text but do not alert any more.
-        if (stopping.get()) return
-        detectCue(text)
+        ClassCueRuntime.update { current ->
+            current.copy(
+                partialText = "",
+                transcript = (current.transcript + TranscriptLine(text, now, true)).takeLast(12)
+            )
+        }
+        if (!stopping.get()) {
+            val decision = cueEngine.onFinal(text, now, CueEngine.Settings.from(settings))
+            ClassCueRuntime.update { it.copy(lastCue = decision.result.takeIf { cue -> cue.shouldAlert() }) }
+            decision.alert?.let { deliverAlert(it, now, settings) }
+        }
+        // Saved after the alert went out; the single writer keeps the sentences in order.
+        val record = TranscriptRecord(
+            createdAt = now,
+            text = text,
+            recordingName = recordingEngine?.recordingFileName,
+            courseName = sessionCourseName
+        )
+        runCatching { historyWriter.execute { ClassCueApplication.historyStore.insertTranscript(record) } }
+            .onFailure { ClassCueApplication.historyStore.insertTranscript(record) }
     }
 
-    private fun detectCue(text: String) {
-        val settings = ClassCueApplication.settingsStore.settings.value
-        val now = System.currentTimeMillis()
-        val nameSounds = AndroidPinyin.matcher()
-        val classifierConfig = settings.classifierConfig()
-        val identityMentioned = CueClassifier.mentionsIdentity(text, classifierConfig, nameSounds)
-        if (identityMentioned) {
-            identityArmedUntil = now + settings.followupWindowSeconds * 1_000L
+    private fun deliverAlert(alert: CueEngine.Alert, now: Long, settings: AppSettings) {
+        val result = alert.result
+        // Vibration is what the student notices first, so it does not wait for the database.
+        if (settings.phoneVibrationEnabled) {
+            AlertVibration.vibrate(this, result.risk, settings.vibrationStrength)
         }
-        val explicitQuestion = CueClassifier.hasExplicitQuestionSignal(text)
-        if (now < identityArmedUntil && explicitQuestion) {
-            identityArmedUntil = now + settings.followupWindowSeconds * 1_000L
-        }
-        val classified = CueClassifier.classify(text, classifierConfig, nameSounds)
-        val rawResult = if (!classified.shouldAlert() && now < identityArmedUntil && explicitQuestion) {
-            CueResult(
-                CueType.DIRECT_QUESTION,
-                RiskLevel.MEDIUM,
-                0.74,
-                "你的称呼刚刚出现，附带后续课堂问题"
-            )
-        } else classified
-        val cutoff = now - settings.contextBeforeSeconds * 1_000L
-        val contextLines = (recentTextSince(cutoff) + text)
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .fold(mutableListOf<String>()) { lines, line ->
-                if (lines.lastOrNull() != line) lines += line
-                lines
-            }
-        val contextWindow = contextLines
-            .joinToString("\n")
-        val result = if (rawResult.type == CueType.ROLL_CALL && looksLikeQuestion(contextWindow)) {
-            CueResult(
-                CueType.DIRECT_QUESTION,
-                if (rawResult.risk == RiskLevel.LOW) RiskLevel.MEDIUM else rawResult.risk,
-                maxOf(rawResult.confidence, 0.76),
-                "检测到你的称呼，附带最近的课堂问题"
-            )
-        } else rawResult
-        ClassCueRuntime.update { it.copy(lastCue = result.takeIf { cue -> cue.shouldAlert() }) }
-        if (!result.shouldAlert()) return
-        val key = text.lowercase(Locale.ROOT).replace(Regex("[\\s，。！？、,.!?]"), "")
-        val cooldown = settings.eventCooldownSeconds * 1_000L
-        if (now - lastAlertAt < cooldown && (key.contains(lastAlertKey) || lastAlertKey.contains(key))) return
-        lastAlertAt = now
-        lastAlertKey = key
-
-        val recording = recordingEngine?.recordingFileName
         val eventId = ClassCueApplication.historyStore.insert(
             HistoryEvent(
                 createdAt = now,
                 type = result.type,
                 risk = result.risk,
-                transcript = contextWindow,
+                transcript = alert.contextWindow,
                 confidence = result.confidence,
                 reason = result.reason,
-                recordingName = recording,
+                recordingName = recordingEngine?.recordingFileName,
                 recordingOffsetMs = (now - sessionStartedAt).coerceAtLeast(0L),
                 courseName = sessionCourseName
             )
         )
         latestCueEventId = eventId
-        notifyCue(eventId, result, contextWindow, answer = null, settings)
-        WearEngineBridge.sendCue(this, eventId, cueTitle(result), contextWindow, settings)
-        if (settings.phoneVibrationEnabled) {
-            vibrate(result.risk, settings.vibrationStrength)
-        }
+        notifyCue(eventId, result, alert.contextWindow, answer = null, settings, status = AnswerStatus.NONE)
+        WearEngineBridge.sendCue(this, eventId, cueTitle(result), alert.contextWindow, settings)
 
-        if (settings.aiEnabled && settings.autoAnswer && result.type in autoAnswerTypes(settings)) {
-            val limiter = autoAiLimiter(settings)
-            if (limiter.tryAcquire(now)) {
-                val context = recentTextTail(20)
-                requestAiAnswers(eventId, result, contextWindow, context, settings)
-            } else {
-                val waitMinutes = ((limiter.waitMs(now) + 59_999L) / 60_000L).coerceAtLeast(1L)
-                val message = "自动 AI 回答已达上限（10 分钟内 ${settings.aiAutoLimitPer10Min} 次），" +
-                    "约 $waitMinutes 分钟后恢复；需要时可点「AI 重答」手动发送"
+        when (val autoAi = alert.autoAi) {
+            is CueEngine.AutoAi.Send ->
+                requestAiAnswers(eventId, result, alert.contextWindow, autoAi.context, settings)
+            is CueEngine.AutoAi.Limited -> {
+                val message = "自动 AI 回答已达上限（10 分钟内 ${autoAi.limit} 次），" +
+                    "约 ${autoAi.waitMinutes} 分钟后恢复；需要时可点「AI 重答」手动发送"
                 ClassCueApplication.historyStore.updateAnswer(eventId, message)
-                notifyCue(eventId, result, contextWindow, message, settings, onlyAlertOnce = true)
+                notifyCue(eventId, result, alert.contextWindow, message, settings, onlyAlertOnce = true, status = AnswerStatus.LIMITED)
             }
+            CueEngine.AutoAi.Off -> Unit
         }
-    }
-
-    private fun autoAnswerTypes(settings: AppSettings): Set<CueType> = when (settings.autoAnswerScope) {
-        AutoAnswerScope.DIRECTED_AT_ME -> setOf(CueType.DIRECT_QUESTION)
-        AutoAnswerScope.ALL_QUESTIONS -> setOf(CueType.DIRECT_QUESTION, CueType.GENERAL_QUESTION)
-    }
-
-    @Synchronized
-    private fun autoAiLimiter(settings: AppSettings): SlidingWindowLimiter {
-        val limit = settings.aiAutoLimitPer10Min.coerceIn(1, 30)
-        autoAiLimiter?.let { (current, limiter) -> if (current == limit) return limiter }
-        return SlidingWindowLimiter(limit, AUTO_AI_WINDOW_MS).also { autoAiLimiter = limit to it }
     }
 
     private fun retryAi(intent: Intent) {
@@ -471,10 +400,11 @@ class ListenService : Service() {
             eventId = eventId,
             result = result,
             question = question,
+            // Earlier lesson text only; never a second copy of the question itself.
             recentContext = if (running.get()) {
-                recentTextTail(20)
+                cueEngine.aiContext(question)
             } else {
-                event.transcript
+                event.transcript.takeIf { it.trim() != question }.orEmpty()
             },
             settings = settings,
             selectedProfileIds = selectedProfileIds,
@@ -506,7 +436,7 @@ class ListenService : Service() {
         if (configured.isEmpty()) {
             val message = "AI 未配置可用的模型与 Key"
             ClassCueApplication.historyStore.updateAnswer(eventId, message)
-            notifyCue(eventId, result, question, message, settings, onlyAlertOnce = true)
+            notifyCue(eventId, result, question, message, settings, onlyAlertOnce = true, status = AnswerStatus.FAILED)
             finishManualRequestIfIdle(manualQuestion)
             return
         }
@@ -514,7 +444,7 @@ class ListenService : Service() {
         if (manualQuestion != null) {
             val pending = "【本次发送】\n${manualQuestion.trim()}\n\n正在调用 ${configured.joinToString("、") { it.first.model }}…"
             ClassCueApplication.historyStore.updateAnswer(eventId, pending)
-            notifyCue(eventId, result, question, pending, settings, onlyAlertOnce = true)
+            notifyCue(eventId, result, question, pending, settings, onlyAlertOnce = true, status = AnswerStatus.CALLING)
         }
         val completed = AtomicInteger(0)
         val succeeded = AtomicInteger(0)
@@ -542,7 +472,7 @@ class ListenService : Service() {
                                     if (eventAnswers[profile.id]?.final != true) {
                                         eventAnswers[profile.id] = ModelAnswer(profile.tier, profile.model, "$tierLabel · 生成中", partial, final = false)
                                         if (latestCueEventId == eventId) {
-                                            notifyCue(eventId, result, question, combineAnswers(eventAnswers.values, manualQuestion), settings, onlyAlertOnce = true)
+                                            notifyCue(eventId, result, question, combineAnswers(eventAnswers.values, manualQuestion), settings, onlyAlertOnce = true, status = AnswerStatus.STREAMING)
                                         }
                                     }
                                 }
@@ -570,7 +500,8 @@ class ListenService : Service() {
                                 notifyCue(
                                     eventId, result, question,
                                     combineAnswers(eventAnswers.values, manualQuestion),
-                                    settings, onlyAlertOnce = true
+                                    settings, onlyAlertOnce = true,
+                                    status = if (eventAnswers.values.all { it.final }) AnswerStatus.DONE else AnswerStatus.STREAMING
                                 )
                             }
                         }
@@ -585,7 +516,7 @@ class ListenService : Service() {
                             val failure = "所有 AI 模型均未能返回答案，请检查接口或网络"
                             ClassCueApplication.historyStore.updateAnswer(eventId, failure)
                             if (latestCueEventId == eventId) {
-                                notifyCue(eventId, result, question, failure, settings, onlyAlertOnce = true)
+                                notifyCue(eventId, result, question, failure, settings, onlyAlertOnce = true, status = AnswerStatus.FAILED)
                             }
                         }
                         finishManualRequestIfIdle(manualQuestion)
@@ -606,25 +537,14 @@ class ListenService : Service() {
         if (manualQuestion != null && !running.get()) stopSelf()
     }
 
-    private fun looksLikeQuestion(text: String): Boolean {
-        return CueClassifier.looksLikeQuestion(text)
-    }
-
-    private fun recentTextSince(cutoff: Long): List<String> = synchronized(recentUtterances) {
-        recentUtterances.filter { it.timestamp >= cutoff }.map { it.text }
-    }
-
-    private fun recentTextTail(limit: Int): String = synchronized(recentUtterances) {
-        recentUtterances.map { it.text }.takeLast(limit).joinToString("\n")
-    }
-
     private fun notifyCue(
         eventId: Long,
         result: CueResult,
         transcript: String,
         answer: String?,
         settings: AppSettings,
-        onlyAlertOnce: Boolean = false
+        onlyAlertOnce: Boolean = false,
+        status: AnswerStatus
     ) {
         val content = if (answer.isNullOrBlank()) transcript else "$transcript\n\n建议回答：$answer"
         val builder = NotificationCompat.Builder(
@@ -651,18 +571,7 @@ class ListenService : Service() {
         val notification = builder.build()
         getSystemService(NotificationManager::class.java)
             .notify(NOTIFICATION_ACTIVE_CUE, notification)
-        if (running.get()) {
-            updateListeningNotification(
-                when {
-                    answer.isNullOrBlank() -> "检测到课堂提醒 · 点开确认老师原话"
-                    answer.contains("正在调用") -> "AI 正在回答 · 极速模型会先显示"
-                    answer.contains("生成中") -> "AI 正在回答 · 文字逐步显示"
-                    answer.contains("已达上限") -> "自动 AI 已达频率上限 · 可手动重答"
-                    answer.contains("未配置") || answer.contains("未能返回") -> "AI 回答失败 · 点开检查设置"
-                    else -> "AI 回答已生成 · 点开查看"
-                }
-            )
-        }
+        if (running.get()) updateListeningNotification(status.listeningText)
     }
 
     private fun cueTitle(result: CueResult): String = when (result.type) {
@@ -728,34 +637,13 @@ class ListenService : Service() {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
 
-    private fun vibrate(risk: RiskLevel, strength: Int) {
-        val vibrator = getSystemService(VibratorManager::class.java).defaultVibrator
-        val level = strength.coerceIn(1, 5)
-        val durationScale = 0.72 + level * 0.12
-        val base = when (risk) {
-            RiskLevel.HIGH -> longArrayOf(0, 360, 150, 520, 150, 360)
-            RiskLevel.MEDIUM -> longArrayOf(0, 290, 170, 420)
-            RiskLevel.LOW -> longArrayOf(0, 240, 150, 240)
-        }
-        val timings = LongArray(base.size) { index ->
-            if (index == 0) 0L else (base[index] * durationScale).toLong()
-        }
-        if (vibrator.hasAmplitudeControl()) {
-            val amplitude = (35 + level * 44).coerceAtMost(255)
-            val amplitudes = IntArray(timings.size) { index -> if (index % 2 == 1) amplitude else 0 }
-            vibrator.vibrate(VibrationEffect.createWaveform(timings, amplitudes, -1))
-        } else {
-            vibrator.vibrate(VibrationEffect.createWaveform(timings, -1))
-        }
-    }
-
     private fun showTestAlert() {
         val settings = ClassCueApplication.settingsStore.settings.value
         val result = CueResult(CueType.DIRECT_QUESTION, RiskLevel.HIGH, 0.96, "提醒测试")
         val eventId = System.currentTimeMillis()
         val question = "提醒测试：老师可能正在叫你回答问题"
-        notifyCue(eventId, result, question, null, settings)
-        if (settings.phoneVibrationEnabled) vibrate(RiskLevel.HIGH, settings.vibrationStrength)
+        notifyCue(eventId, result, question, null, settings, status = AnswerStatus.NONE)
+        if (settings.phoneVibrationEnabled) AlertVibration.vibrate(this, RiskLevel.HIGH, settings.vibrationStrength)
         if (!running.get()) stopSelf()
     }
 
@@ -776,6 +664,8 @@ class ListenService : Service() {
 
     override fun onDestroy() {
         if (running.get() && !stopping.get()) stopSessionNow()
+        // Lets queued sentences finish saving; nothing new is accepted.
+        historyWriter.shutdown()
         scope.cancel()
         super.onDestroy()
     }
@@ -791,8 +681,17 @@ class ListenService : Service() {
         private const val NOTIFICATION_LISTENING = 2001
         private const val NOTIFICATION_ACTIVE_CUE = 2100
         private const val WAKE_LOCK_TIMEOUT_MS = 8L * 60L * 60L * 1_000L
-        private const val AUTO_AI_WINDOW_MS = 10L * 60L * 1_000L
         private const val STREAM_UPDATE_MS = 700L
+    }
+
+    /** What the AI part of an alert is doing; shown in the ongoing listening notification. */
+    private enum class AnswerStatus(val listeningText: String) {
+        NONE("检测到课堂提醒 · 点开确认老师原话"),
+        CALLING("AI 正在回答 · 极速模型会先显示"),
+        STREAMING("AI 正在回答 · 文字逐步显示"),
+        LIMITED("自动 AI 已达频率上限 · 可手动重答"),
+        FAILED("AI 回答失败 · 点开检查设置"),
+        DONE("AI 回答已生成 · 点开查看")
     }
 
     private data class ModelAnswer(
