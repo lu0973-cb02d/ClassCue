@@ -21,8 +21,11 @@ import com.classcue.kexing.model.TranscriptRecord
 import com.classcue.kexing.model.TranscriptionModelSize
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -50,6 +53,8 @@ class ListenService : Service() {
     @Volatile private var lastLevelUpdateAt = 0L
     @Volatile private var lastDiagnosticsUpdateAt = 0L
     @Volatile private var latestCueEventId = 0L
+    private val captureHealth = CaptureHealthMonitor()
+    private var captureHealthJob: Job? = null
     private val aiAnswers = ConcurrentHashMap<Long, ConcurrentHashMap<String, ModelAnswer>>()
     private val aiGenerations = ConcurrentHashMap<Long, AtomicInteger>()
 
@@ -182,6 +187,8 @@ class ListenService : Service() {
                 }
             },
             onAudioChunk = { pcm -> transcriber?.offer(pcm) },
+            onRawChunk = { pcm, count -> captureHealth.onChunk(pcm, count, System.currentTimeMillis()) },
+            onSilenced = { silenced -> captureHealth.onSystemSilenced(silenced) },
             onAudioLevel = { level ->
                 val now = System.currentTimeMillis()
                 if (now - lastLevelUpdateAt >= 250L) {
@@ -217,6 +224,7 @@ class ListenService : Service() {
         )
 
         try {
+            captureHealth.start(System.currentTimeMillis())
             recordingEngine?.start()
             SessionRecovery.markActive(
                 context = this,
@@ -224,6 +232,8 @@ class ListenService : Service() {
                 courseName = sessionCourseName,
                 startedAt = sessionStartedAt
             )
+            SessionWatchdog.start(this)
+            startCaptureHealthChecks()
             ClassCueRuntime.update {
                 it.copy(
                     recordingName = recordingEngine?.recordingFileName,
@@ -291,7 +301,11 @@ class ListenService : Service() {
     private fun completeStop(wasRunning: Boolean) {
         running.set(false)
         stopping.set(false)
+        captureHealthJob?.cancel()
+        captureHealthJob = null
+        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_CAPTURE_PROBLEM)
         releaseWakeLock()
+        SessionWatchdog.stop(this)
         SessionRecovery.markStopped(this)
         ClassCueApplication.recordingRepository.cleanupExpired()
         if (ClassCueApplication.settingsStore.settings.value.compressRecordings) {
@@ -309,6 +323,61 @@ class ListenService : Service() {
         }
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
+    }
+
+    private fun startCaptureHealthChecks() {
+        captureHealthJob?.cancel()
+        captureHealthJob = scope.launch {
+            while (isActive && running.get()) {
+                delay(CAPTURE_CHECK_INTERVAL_MS)
+                if (stopping.get()) continue
+                captureHealth.check(System.currentTimeMillis())?.let(::reportCaptureHealth)
+            }
+        }
+    }
+
+    /** Tells the student at once when the lesson is no longer being recorded properly. */
+    private fun reportCaptureHealth(change: CaptureHealthMonitor.Change) {
+        val manager = getSystemService(NotificationManager::class.java)
+        if (change.problem == CaptureHealthMonitor.Problem.NONE) {
+            manager.cancel(NOTIFICATION_CAPTURE_PROBLEM)
+            ClassCueRuntime.update { it.copy(statusText = "麦克风已恢复 · 正在听课") }
+            updateListeningNotification("麦克风已恢复 · 正在听课")
+            return
+        }
+        val seconds = (change.sinceMs / 1_000L).coerceAtLeast(1L)
+        val (title, detail) = when (change.problem) {
+            CaptureHealthMonitor.Problem.SYSTEM_SILENCED ->
+                "麦克风被占用，现在录不到声音" to
+                    "通话、录音、语音助手等其他应用正在使用麦克风。它们结束后课醒会自动继续录音。"
+            CaptureHealthMonitor.Problem.DIGITAL_SILENCE ->
+                "麦克风没有声音" to
+                    "已连续 $seconds 秒收到完全无声的数据。请检查快捷开关里的“麦克风”是否被关闭，或是否有其他应用占用了麦克风。"
+            CaptureHealthMonitor.Problem.STALLED ->
+                "录音卡住了" to
+                    "已 $seconds 秒没有收到任何录音数据。建议结束本节课后重新开始。"
+            CaptureHealthMonitor.Problem.NONE -> return
+        }
+        val settings = ClassCueApplication.settingsStore.settings.value
+        val notification = NotificationCompat.Builder(
+            this,
+            ClassCueApplication.alertChannelId(settings.phoneVibrationEnabled)
+        )
+            .setSmallIcon(R.drawable.ic_stat_alert)
+            .setContentTitle(title)
+            .setContentText(detail)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(detail))
+            .setContentIntent(openAppIntent(NOTIFICATION_CAPTURE_PROBLEM))
+            .setCategory(NotificationCompat.CATEGORY_ERROR)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setOnlyAlertOnce(true)
+            .build()
+        manager.notify(NOTIFICATION_CAPTURE_PROBLEM, notification)
+        if (settings.phoneVibrationEnabled) {
+            AlertVibration.vibrate(this, RiskLevel.HIGH, settings.vibrationStrength)
+        }
+        ClassCueRuntime.update { it.copy(statusText = "$title · $detail") }
+        updateListeningNotification(title)
     }
 
     private fun processTranscript(rawText: String, isFinal: Boolean) {
@@ -680,6 +749,8 @@ class ListenService : Service() {
         const val EXTRA_PROFILE_IDS = "profile_ids"
         private const val NOTIFICATION_LISTENING = 2001
         private const val NOTIFICATION_ACTIVE_CUE = 2100
+        private const val NOTIFICATION_CAPTURE_PROBLEM = 2200
+        private const val CAPTURE_CHECK_INTERVAL_MS = 2_000L
         private const val WAKE_LOCK_TIMEOUT_MS = 8L * 60L * 60L * 1_000L
         private const val STREAM_UPDATE_MS = 700L
     }

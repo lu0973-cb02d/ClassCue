@@ -10,7 +10,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <!-- Only to restore the optional class reminder alarm after a reboot. -->
+    <!-- To restore the optional class reminder alarm after a reboot, and to report a lesson the
+         reboot cut off. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <queries>
@@ -66,6 +67,10 @@
 
         <receiver
             android:name=".engine.ClassReminderReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".engine.SessionWatchdogReceiver"
             android:exported="false" />
 
         <receiver

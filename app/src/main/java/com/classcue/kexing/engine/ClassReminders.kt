@@ -122,8 +122,11 @@ class ClassReminderRestoreReceiver : BroadcastReceiver() {
             Intent.ACTION_BOOT_COMPLETED,
             Intent.ACTION_MY_PACKAGE_REPLACED,
             Intent.ACTION_TIME_CHANGED,
-            Intent.ACTION_TIMEZONE_CHANGED ->
+            Intent.ACTION_TIMEZONE_CHANGED -> {
                 ClassReminders.reschedule(context, ClassCueApplication.scheduleStore.timetable.value)
+                // A lesson cut off by a reboot: say so now instead of on the next app start.
+                if (intent.action == Intent.ACTION_BOOT_COMPLETED) SessionWatchdog.notifyIfInterrupted(context)
+            }
         }
     }
 }

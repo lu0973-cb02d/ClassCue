@@ -6,7 +6,10 @@ import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
+import android.media.AudioRecordingConfiguration
 import android.media.MediaRecorder
+import android.os.Handler
+import android.os.Looper
 import com.classcue.kexing.data.RecordingRepository
 import com.classcue.kexing.data.WavHeader
 import java.io.File
@@ -29,7 +32,11 @@ class PcmRecordingEngine(
     private val onError: (String) -> Unit,
     private val inputStrategy: AudioInputStrategy = AudioInputStrategy.AUTO,
     private val farFieldEnhancementEnabled: Boolean = true,
-    private val onAudioDiagnostics: (AudioInputDiagnostics) -> Unit = {}
+    private val onAudioDiagnostics: (AudioInputDiagnostics) -> Unit = {},
+    /** Every raw captured chunk before enhancement (buffer, valid byte count). */
+    private val onRawChunk: (ByteArray, Int) -> Unit = { _, _ -> },
+    /** The system started (true) or stopped (false) silencing this recording. */
+    private val onSilenced: (Boolean) -> Unit = {}
 ) {
     companion object {
         const val SAMPLE_RATE = 16_000
@@ -44,6 +51,7 @@ class PcmRecordingEngine(
     private var finalFile: File? = null
     private var wavSink: WavSink? = null
     private var enhancer = FarFieldPcmEnhancer(enabled = farFieldEnhancementEnabled)
+    private var recordingCallback: AudioManager.AudioRecordingCallback? = null
 
     val recordingFileName: String?
         get() = finalFile?.name
@@ -111,12 +119,14 @@ class PcmRecordingEngine(
         val buffer = ByteArray(bufferSize)
         try {
             record.startRecording()
+            watchSilencing(record)
             record.routedDevice?.let { routed ->
                 onInputRoute("${inputStrategyLabel(inputStrategy)} · ${deviceLabel(routed)} · 不采集媒体音")
             }
             while (running.get()) {
                 val count = record.read(buffer, 0, buffer.size, AudioRecord.READ_BLOCKING)
                 if (count > 0) {
+                    onRawChunk(buffer, count)
                     wavSink?.write(buffer, count)
                     onBytesWritten(wavSink?.dataBytes ?: 0L)
                     val enhanced = enhancer.process(buffer, count)
@@ -130,10 +140,38 @@ class PcmRecordingEngine(
         } catch (error: Throwable) {
             if (running.getAndSet(false)) onError(error.message ?: "录音意外中断")
         } finally {
+            unwatchSilencing()
             runCatching { record.stop() }
             record.release()
             audioRecord = null
             finalizeRecording()
+        }
+    }
+
+    /**
+     * Another app, a call or the privacy toggle can take the microphone away; Android then keeps
+     * delivering silence and reports this recording as silenced through this callback.
+     */
+    private fun watchSilencing(record: AudioRecord) {
+        val audioManager = context.getSystemService(AudioManager::class.java) ?: return
+        val sessionId = record.audioSessionId
+        val callback = object : AudioManager.AudioRecordingCallback() {
+            override fun onRecordingConfigChanged(configs: MutableList<AudioRecordingConfiguration>) {
+                val mine = configs.firstOrNull { it.clientAudioSessionId == sessionId } ?: return
+                onSilenced(mine.isClientSilenced)
+            }
+        }
+        runCatching {
+            audioManager.registerAudioRecordingCallback(callback, Handler(Looper.getMainLooper()))
+            recordingCallback = callback
+        }
+    }
+
+    private fun unwatchSilencing() {
+        val callback = recordingCallback ?: return
+        recordingCallback = null
+        runCatching {
+            context.getSystemService(AudioManager::class.java)?.unregisterAudioRecordingCallback(callback)
         }
     }
 
