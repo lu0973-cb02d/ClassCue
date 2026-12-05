@@ -191,10 +191,11 @@ fun ClassCueRoot(
                 onStart = onStart,
                 onStop = onStop,
                 onTestAlert = onTestAlert,
-                onOpenSettings = {
-                    settingsSection = null
+                onOpenSettings = { section ->
+                    settingsSection = section
                     destination = Destination.SETTINGS
                 },
+                onRequestPermissions = onRequestPermissions,
                 onUpdateSettings = onUpdateSettings,
                 latestEvent = events.firstOrNull(),
                 interruptedSession = interruptedSession,
