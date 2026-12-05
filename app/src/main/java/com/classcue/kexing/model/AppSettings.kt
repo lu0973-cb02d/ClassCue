@@ -41,7 +41,7 @@ data class AppSettings(
     val preferOnDevice: Boolean = true,
     val transcriptionModelSize: TranscriptionModelSize = TranscriptionModelSize.MEDIUM,
     /** Preferred model download source; the other one is tried automatically if it fails. */
-    val modelDownloadSource: ModelDownloadSource = ModelDownloadSource.GITHUB,
+    val modelDownloadSource: ModelDownloadSource = ModelDownloadSource.AUTO,
     val audioInputStrategy: AudioInputStrategy = AudioInputStrategy.AUTO,
     val farFieldEnhancementEnabled: Boolean = true,
     /** Experimental: bias the medium/large streaming recognizer toward the user's name. */

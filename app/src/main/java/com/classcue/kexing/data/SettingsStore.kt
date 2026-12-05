@@ -42,8 +42,8 @@ class SettingsStore(context: Context) {
             )
         }.getOrDefault(TranscriptionModelSize.MEDIUM),
         modelDownloadSource = runCatching {
-            ModelDownloadSource.valueOf(prefs.getString("model_download_source", ModelDownloadSource.GITHUB.name).orEmpty())
-        }.getOrDefault(ModelDownloadSource.GITHUB),
+            ModelDownloadSource.valueOf(prefs.getString("model_download_source", ModelDownloadSource.AUTO.name).orEmpty())
+        }.getOrDefault(ModelDownloadSource.AUTO),
         audioInputStrategy = runCatching {
             AudioInputStrategy.valueOf(
                 prefs.getString("audio_input_strategy", AudioInputStrategy.AUTO.name).orEmpty()

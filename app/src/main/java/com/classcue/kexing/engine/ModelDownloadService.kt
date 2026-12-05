@@ -101,10 +101,24 @@ class ModelDownloadService : Service() {
         }
     }
 
-    private fun pauseDownloads() {
+    /**
+     * Android 15+ allows data-sync foreground services about 6 hours a day and calls this when
+     * the time is up; the service must stop within seconds or the app is shut down. The download
+     * is paused and resumes from where it stopped when the student taps download again.
+     */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        pauseDownloads(message = "系统限制了后台下载时长，已暂停；稍后点下载可从断点继续")
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    private fun pauseDownloads(message: String? = null) {
         continueWork.set(false)
         worker?.interrupt()
-        currentPack?.let { ClassCueApplication.modelRepository.pause(it) }
+        currentPack?.let { pack ->
+            if (message == null) ClassCueApplication.modelRepository.pause(pack)
+            else ClassCueApplication.modelRepository.pause(pack, message)
+        }
         if (worker?.isAlive != true) {
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()

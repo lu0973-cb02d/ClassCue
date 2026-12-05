@@ -399,6 +399,11 @@ internal fun SettingsScreen(
                 Text("下载源", fontWeight = FontWeight.Medium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
+                        selected = settings.modelDownloadSource == ModelDownloadSource.AUTO,
+                        onClick = { onUpdateSettings { it.copy(modelDownloadSource = ModelDownloadSource.AUTO) } },
+                        label = { Text("自动选更快的") }
+                    )
+                    FilterChip(
                         selected = settings.modelDownloadSource == ModelDownloadSource.GITHUB,
                         onClick = { onUpdateSettings { it.copy(modelDownloadSource = ModelDownloadSource.GITHUB) } },
                         label = { Text("GitHub 官方") }
@@ -410,7 +415,7 @@ internal fun SettingsScreen(
                     )
                 }
                 Text(
-                    "两个来源的文件都会按课醒内置的 SHA-256 逐一校验，对不上就不会安装；首选来源失败时自动改用另一个。GitHub 在国内较慢时可选镜像。",
+                    "两个来源的文件都会按课醒内置的 SHA-256 逐一校验，对不上就不会安装；首选来源失败时自动改用另一个。“自动”会先花约 3 秒测两边的速度，再从快的开始。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

@@ -8,7 +8,7 @@ data class TranscriptRecord(
     val courseName: String = "",
     /**
      * Where the sentence starts in the lesson recording, measured on the audio itself (samples
-     * fed to the recognizer). Null for lines saved before 0.3.0 and when unknown.
+     * fed to the recognizer). Null for lines saved before database version 5 and when unknown.
      */
     val audioOffsetMs: Long? = null
 )

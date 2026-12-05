@@ -10,6 +10,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import okio.Buffer
 import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorOutputStream
@@ -36,6 +37,8 @@ class ModelRepositoryDownloadTest {
     private lateinit var server: MockWebServer
     private val routes = mutableMapOf<String, ByteArray>()
     private val failing = mutableSetOf<String>()
+    /** Paths served at about 20 KB/s, like GitHub from some networks in China. */
+    private val slow = mutableSetOf<String>()
     private val requests = mutableListOf<String>()
 
     private val directory = "test-model"
@@ -59,13 +62,15 @@ class ModelRepositoryDownloadTest {
                     return MockResponse().setResponseCode(416).setHeader("Content-Range", "bytes */${body.size}")
                 }
                 val slice = Buffer().write(body.copyOfRange(start.toInt(), body.size))
-                return if (range != null) {
+                val response = if (range != null) {
                     MockResponse().setResponseCode(206)
                         .setHeader("Content-Range", "bytes $start-${body.size - 1}/${body.size}")
                         .setBody(slice)
                 } else {
                     MockResponse().setResponseCode(200).setBody(slice)
                 }
+                if (path in slow) response.throttleBody(2_048L, 100L, TimeUnit.MILLISECONDS)
+                return response
             }
         }
         server.start()
@@ -174,6 +179,29 @@ class ModelRepositoryDownloadTest {
         // Both sources fail here (the mirror is not served); the archive error is reported first.
         assertNotNull(error.message)
         assertFalse(repository.isReady(OfflineModelPack.MEDIUM))
+    }
+
+    @Test
+    fun autoStartsWithTheFasterSource() {
+        routes["/release/$directory.tar.bz2"] = archive
+        slow += "/release/$directory.tar.bz2"
+        serveMirror()
+        val repository = repository(spec())
+
+        repository.downloadAndInstall(OfflineModelPack.MEDIUM, { true }, {}, ModelDownloadSource.AUTO)
+
+        assertArrayEquals(encoder, File(installed(repository), "encoder.int8.onnx").readBytes())
+        // Only the short probe touched the slow archive; the files came from the mirror.
+        assertEquals(1, requests.count { it.startsWith("/release/") })
+        assertTrue(requests.count { it.startsWith("/mirror/") } >= 3)
+    }
+
+    @Test
+    fun autoPicksGithubWhenTheMirrorIsDown() {
+        routes["/release/$directory.tar.bz2"] = archive
+        val repository = repository(spec())
+
+        assertEquals(ModelDownloadSource.GITHUB, repository.fasterSource(spec()))
     }
 
     private fun sha256(bytes: ByteArray): String =

@@ -1,7 +1,8 @@
 package com.classcue.kexing.engine
 
 /** Where model packs are fetched from. Both sources are checked against the same pinned hashes. */
-enum class ModelDownloadSource { GITHUB, MIRROR }
+/** AUTO measures both sources for a few seconds before each download and starts with the faster. */
+enum class ModelDownloadSource { GITHUB, MIRROR, AUTO }
 
 /** One required model file with its pinned size and SHA-256. */
 internal data class ModelFile(val name: String, val checksum: ArchiveChecksum)

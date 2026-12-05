@@ -11,6 +11,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
 
 enum class OfflineModelPack { MEDIUM, LARGE }
 
@@ -131,14 +132,20 @@ class ModelRepository internal constructor(
             onProgress(update(pack) { current -> current.copy(phase = ModelDownloadPhase.READY, message = "已安装") })
             return it
         }
-        val order = listOf(source) + ModelDownloadSource.entries.filter { it != source }
+        val first = if (source == ModelDownloadSource.AUTO) {
+            onProgress(update(pack) { state ->
+                state.copy(phase = ModelDownloadPhase.QUEUED, message = "正在测试哪个下载源更快…")
+            })
+            fasterSource(spec)
+        } else source
+        val order = listOf(first) + FIXED_SOURCES.filter { it != first }
         val failures = mutableListOf<Pair<ModelDownloadSource, Throwable>>()
         order.forEachIndexed { index, current ->
             checkContinue(shouldContinue)
             try {
                 return when (current) {
                     ModelDownloadSource.GITHUB -> installFromArchive(spec, shouldContinue, onProgress)
-                    ModelDownloadSource.MIRROR -> installFromMirror(spec, shouldContinue, onProgress)
+                    ModelDownloadSource.MIRROR, ModelDownloadSource.AUTO -> installFromMirror(spec, shouldContinue, onProgress)
                 }
             } catch (error: InterruptedException) {
                 throw error
@@ -159,6 +166,51 @@ class ModelRepository internal constructor(
             failures.joinToString("；") { (source, error) -> "${sourceLabel(source)}：${error.message ?: "下载失败"}" },
             failures.firstOrNull()?.second
         )
+    }
+
+    /**
+     * Downloads the start of the GitHub archive and of the first mirror file at the same time for
+     * about [PROBE_MS] and picks the source that delivered more. GitHub is often slow rather than
+     * failing in China, so waiting for it to fail is not enough. Falls back to GitHub when neither
+     * answers in time; the normal source fallback still applies afterwards.
+     */
+    internal fun fasterSource(spec: ModelPackageSpec): ModelDownloadSource {
+        val candidates = mapOf(
+            ModelDownloadSource.GITHUB to spec.archiveUrl,
+            ModelDownloadSource.MIRROR to OfflineModelCatalog.mirrorUrl(spec, spec.files.first())
+        )
+        val received = ConcurrentHashMap<ModelDownloadSource, Long>()
+        val threads = candidates.map { (source, url) ->
+            Thread({ runCatching { received[source] = probeBytes(url) } }, "classcue-source-probe").apply {
+                isDaemon = true
+                start()
+            }
+        }
+        threads.forEach { it.join(PROBE_MS + PROBE_GRACE_MS) }
+        return received.filterValues { it > 0L }.maxByOrNull { it.value }?.key ?: ModelDownloadSource.GITHUB
+    }
+
+    /** Bytes received from [url] within [PROBE_MS], reading at most [PROBE_MAX_BYTES]. */
+    private fun probeBytes(url: String): Long {
+        val deadline = System.currentTimeMillis() + PROBE_MS
+        val connection = openFollowingRedirects(url, 0L, timeoutMs = PROBE_MS.toInt())
+        return try {
+            if (connection.responseCode != HttpURLConnection.HTTP_OK &&
+                connection.responseCode != HttpURLConnection.HTTP_PARTIAL
+            ) return 0L
+            val buffer = ByteArray(16 * 1024)
+            var total = 0L
+            connection.inputStream.use { input ->
+                while (total < PROBE_MAX_BYTES && System.currentTimeMillis() < deadline) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                }
+            }
+            total
+        } finally {
+            connection.disconnect()
+        }
     }
 
     private fun installFromArchive(
@@ -401,7 +453,7 @@ class ModelRepository internal constructor(
 
     private fun sourceLabel(source: ModelDownloadSource): String = when (source) {
         ModelDownloadSource.GITHUB -> "GitHub 官方源"
-        ModelDownloadSource.MIRROR -> "国内镜像"
+        ModelDownloadSource.MIRROR, ModelDownloadSource.AUTO -> "国内镜像"
     }
 
     private fun install(spec: ModelPackageSpec, shouldContinue: () -> Boolean) {
@@ -438,13 +490,13 @@ class ModelRepository internal constructor(
         }
     }
 
-    private fun openFollowingRedirects(rawUrl: String, offset: Long): HttpURLConnection {
+    private fun openFollowingRedirects(rawUrl: String, offset: Long, timeoutMs: Int? = null): HttpURLConnection {
         var current = URL(rawUrl)
         repeat(8) {
             val connection = (current.openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = false
-                connectTimeout = 20_000
-                readTimeout = 45_000
+                connectTimeout = timeoutMs ?: 20_000
+                readTimeout = timeoutMs ?: 45_000
                 setRequestProperty("Accept-Encoding", "identity")
                 setRequestProperty("User-Agent", "ClassCue-Android/${BuildConfig.VERSION_NAME}")
                 if (offset > 0L) setRequestProperty("Range", "bytes=$offset-")
@@ -531,6 +583,10 @@ class ModelRepository internal constructor(
 
     private companion object {
         const val HTTP_RANGE_NOT_SATISFIABLE = 416
+        const val PROBE_MS = 3_000L
+        const val PROBE_GRACE_MS = 1_000L
+        const val PROBE_MAX_BYTES = 4L * 1024L * 1024L
+        val FIXED_SOURCES = listOf(ModelDownloadSource.GITHUB, ModelDownloadSource.MIRROR)
         val ACTIVE_PHASES = setOf(
             ModelDownloadPhase.QUEUED,
             ModelDownloadPhase.DOWNLOADING,

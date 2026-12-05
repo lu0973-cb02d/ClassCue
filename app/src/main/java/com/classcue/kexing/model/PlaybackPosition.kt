@@ -28,7 +28,7 @@ object PlaybackPosition {
 
     /**
      * Where to start playback for a line: its measured position in the recording when one was
-     * saved (lines from 0.3.0 on), otherwise the estimate below.
+     * saved (lines written since database version 5), otherwise the estimate below.
      */
     fun startMs(
         audioOffsetMs: Long?,
