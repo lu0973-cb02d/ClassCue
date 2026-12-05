@@ -71,6 +71,7 @@ import com.classcue.kexing.engine.ModelDownloadSource
 import com.classcue.kexing.engine.ModelDownloadState
 import com.classcue.kexing.engine.OfflineModelPack
 import com.classcue.kexing.model.AppSettings
+import com.classcue.kexing.model.FeedbackStats
 import com.classcue.kexing.model.AiProfile
 import com.classcue.kexing.model.AiTier
 import com.classcue.kexing.model.AutoAnswerScope
@@ -223,7 +224,9 @@ internal fun SettingsScreen(
     onOpenNotificationSettings: () -> Unit,
     onOpenLiveUpdateSettings: () -> Unit,
     onOpenBatterySettings: () -> Unit,
-    onRequestPermissions: () -> Unit
+    onRequestPermissions: () -> Unit,
+    feedbackStats: FeedbackStats = FeedbackStats(),
+    onExportFeedback: () -> Unit = {}
 ) {
     var name by remember(settings.displayName) { mutableStateOf(settings.displayName) }
     var studentId by remember(settings.studentId) { mutableStateOf(settings.studentId) }
@@ -313,6 +316,28 @@ internal fun SettingsScreen(
                             supportingText = { Text("在同一个输入框中用逗号分隔，例如：小明，李同学，班长，课代表") },
                             modifier = Modifier.fillMaxWidth()
                         )
+                    }
+                }
+                item {
+                    SectionCard("提醒准确度", "在记录里给提醒标“有用/误报”，在课次详情里标出漏报的句子") {
+                        Text(
+                            if (feedbackStats.isEmpty) {
+                                "还没有标记。"
+                            } else {
+                                "有用 ${feedbackStats.useful} 条 · 误报 ${feedbackStats.falseAlarms} 条 · 漏报 ${feedbackStats.missed} 句"
+                            },
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "导出的语料把你的姓名、称呼和学号换成示例学生，课程内容和其他同学的名字不会替换，分享前请检查。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(onClick = onExportFeedback, enabled = !feedbackStats.isEmpty) {
+                            Text("导出标记语料")
+                        }
                     }
                 }
                 item {

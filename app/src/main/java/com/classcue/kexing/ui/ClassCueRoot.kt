@@ -36,6 +36,8 @@ import com.classcue.kexing.engine.InterruptedSession
 import com.classcue.kexing.engine.SessionPhase
 import com.classcue.kexing.engine.SessionState
 import com.classcue.kexing.model.AppSettings
+import com.classcue.kexing.model.CueFeedback
+import com.classcue.kexing.model.FeedbackStats
 import com.classcue.kexing.model.HistoryEvent
 import com.classcue.kexing.model.LessonArchive
 import com.classcue.kexing.model.LessonSummary
@@ -101,7 +103,11 @@ fun ClassCueRoot(
     onRequestPermissions: () -> Unit,
     /** Recording file name of a lesson to open (from the lesson summary notification). */
     openLessonRequest: String? = null,
-    onConsumeOpenLessonRequest: () -> Unit = {}
+    onConsumeOpenLessonRequest: () -> Unit = {},
+    onEventFeedback: (Long, CueFeedback) -> Unit = { _, _ -> },
+    onMarkMissed: (Long, Boolean) -> Unit = { _, _ -> },
+    feedbackStats: FeedbackStats = FeedbackStats(),
+    onExportFeedback: () -> Unit = {}
 ) {
     var destination by rememberSaveable { mutableStateOf(Destination.LISTEN) }
     // Second-level pages. They are saved by key so rotation or process recreation reopens them.
@@ -217,7 +223,8 @@ fun ClassCueRoot(
                 timetable = timetable,
                 confirmRequest = courseConfirmRequest,
                 onConsumeConfirmRequest = onConsumeCourseConfirmRequest,
-                onRetryEvent = { retryEvent = it }
+                onRetryEvent = { retryEvent = it },
+                onEventFeedback = { event, value -> onEventFeedback(event.id, value) }
             )
             Destination.SCHEDULE -> {
                 var clock by remember { mutableStateOf(LocalDateTime.now()) }
@@ -254,6 +261,8 @@ fun ClassCueRoot(
                 loadLesson = loadLesson,
                 searchHistory = searchHistory,
                 openedLesson = openedLesson,
+                onEventFeedback = { event, value -> onEventFeedback(event.id, value) },
+                onMarkMissed = { record, value -> onMarkMissed(record.id, value) },
                 onOpenLesson = { opened ->
                     openedLessonKey = opened?.let { lessonKey(it.summary) }
                     openedLessonFocus = opened?.focusAt
@@ -284,7 +293,9 @@ fun ClassCueRoot(
                 onOpenNotificationSettings = onOpenNotificationSettings,
                 onOpenLiveUpdateSettings = onOpenLiveUpdateSettings,
                 onOpenBatterySettings = onOpenBatterySettings,
-                onRequestPermissions = onRequestPermissions
+                onRequestPermissions = onRequestPermissions,
+                feedbackStats = feedbackStats,
+                onExportFeedback = onExportFeedback
             )
         }
     }

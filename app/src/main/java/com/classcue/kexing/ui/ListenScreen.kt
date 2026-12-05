@@ -63,6 +63,7 @@ import java.time.LocalDateTime
 import com.classcue.kexing.engine.SessionPhase
 import com.classcue.kexing.engine.SessionState
 import com.classcue.kexing.model.AppSettings
+import com.classcue.kexing.model.CueFeedback
 import com.classcue.kexing.model.HistoryEvent
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
@@ -87,7 +88,8 @@ internal fun ListenScreen(
     timetable: Timetable = Timetable(),
     confirmRequest: String? = null,
     onConsumeConfirmRequest: () -> Unit = {},
-    onRequestPermissions: () -> Unit = {}
+    onRequestPermissions: () -> Unit = {},
+    onEventFeedback: (HistoryEvent, CueFeedback) -> Unit = { _, _ -> }
 ) {
     val isStopping = session.phase == SessionPhase.STOPPING
     val isActive = session.phase in setOf(
@@ -175,7 +177,14 @@ internal fun ListenScreen(
                 }
             }
             lessonEvent?.let { event ->
-                item { EventCard(event = event, canRetry = settings.aiEnabled, onRetry = { onRetryEvent(event) }) }
+                item {
+                    EventCard(
+                        event = event,
+                        canRetry = settings.aiEnabled,
+                        onRetry = { onRetryEvent(event) },
+                        onFeedback = { onEventFeedback(event, it) }
+                    )
+                }
             }
             item { LiveTranscriptCard(session) }
             item {

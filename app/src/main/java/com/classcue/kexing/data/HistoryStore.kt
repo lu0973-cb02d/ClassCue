@@ -10,6 +10,8 @@ import com.classcue.kexing.engine.CueType
 import com.classcue.kexing.engine.RiskLevel
 import com.classcue.kexing.model.ArchiveAssembler
 import com.classcue.kexing.model.ArchiveFilter
+import com.classcue.kexing.model.CueFeedback
+import com.classcue.kexing.model.FeedbackStats
 import com.classcue.kexing.model.HistoryArchiveSnapshot
 import com.classcue.kexing.model.HistoryEvent
 import com.classcue.kexing.model.LessonSummary
@@ -59,6 +61,8 @@ class HistoryStore(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, 
     val events: StateFlow<List<HistoryEvent>> = _events
     private val _transcripts = MutableStateFlow<List<TranscriptRecord>>(emptyList())
     val transcripts: StateFlow<List<TranscriptRecord>> = _transcripts
+    private val _feedbackStats = MutableStateFlow(FeedbackStats())
+    val feedbackStats: StateFlow<FeedbackStats> = _feedbackStats
     private val _lessonSummaries = MutableStateFlow<List<LessonSummary>>(emptyList())
     val lessonSummaries: StateFlow<List<LessonSummary>> = _lessonSummaries
 
@@ -81,7 +85,8 @@ class HistoryStore(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, 
                 answer TEXT,
                 recording_name TEXT,
                 recording_offset_ms INTEGER,
-                course_name TEXT NOT NULL DEFAULT ''
+                course_name TEXT NOT NULL DEFAULT '',
+                feedback INTEGER NOT NULL DEFAULT 0
             )""".trimIndent()
         )
         createTranscriptTable(db)
@@ -101,6 +106,10 @@ class HistoryStore(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, 
             db.execSQL(HistorySchema.REBUILD_ALL_LESSONS)
         }
         if (oldVersion < 5) addColumnIfMissing(db, "transcripts", "audio_offset_ms", "INTEGER")
+        if (oldVersion < 6) {
+            addColumnIfMissing(db, "events", "feedback", "INTEGER NOT NULL DEFAULT 0")
+            addColumnIfMissing(db, "transcripts", "missed_call", "INTEGER NOT NULL DEFAULT 0")
+        }
     }
 
     private fun createLessonTable(db: SQLiteDatabase) {
@@ -137,7 +146,8 @@ class HistoryStore(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, 
                 text TEXT NOT NULL,
                 recording_name TEXT,
                 course_name TEXT NOT NULL DEFAULT '',
-                audio_offset_ms INTEGER
+                audio_offset_ms INTEGER,
+                missed_call INTEGER NOT NULL DEFAULT 0
             )""".trimIndent()
         )
     }
@@ -199,6 +209,42 @@ class HistoryStore(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, 
             "events", ContentValues().apply { put("answer", answer) }, "id = ?", arrayOf(id.toString())
         )
         _events.value = _events.value.map { if (it.id == id) it.copy(answer = answer) else it }
+    }
+
+    @Synchronized
+    fun setFeedback(id: Long, feedback: CueFeedback) {
+        writableDatabase.update(
+            "events", ContentValues().apply { put("feedback", feedback.code) }, "id = ?", arrayOf(id.toString())
+        )
+        _events.value = _events.value.map { if (it.id == id) it.copy(feedback = feedback) else it }
+        refreshFeedbackStats()
+    }
+
+    @Synchronized
+    fun setMissedCall(id: Long, missed: Boolean) {
+        writableDatabase.update(
+            "transcripts", ContentValues().apply { put("missed_call", if (missed) 1 else 0) }, "id = ?",
+            arrayOf(id.toString())
+        )
+        _transcripts.value = _transcripts.value.map { if (it.id == id) it.copy(missedCall = missed) else it }
+        refreshFeedbackStats()
+    }
+
+    /** Alerts the student judged, and lines they marked as missed, for the feedback export. */
+    fun feedbackItems(): FeedbackCorpus.Items {
+        val events = readableDatabase.query(
+            "events", null, "feedback != 0", null, null, null, "created_at"
+        ).use { cursor -> generateSequence { if (cursor.moveToNext()) cursor.toHistoryEvent() else null }.toList() }
+        val missed = readableDatabase.query(
+            "transcripts", null, "missed_call = 1", null, null, null, "created_at"
+        ).use { cursor -> generateSequence { if (cursor.moveToNext()) cursor.toTranscriptRecord() else null }.toList() }
+        return FeedbackCorpus.Items(events, missed)
+    }
+
+    private fun refreshFeedbackStats() {
+        _feedbackStats.value = readableDatabase.rawQuery(HistorySchema.FEEDBACK_STATS, null).use { cursor ->
+            if (cursor.moveToFirst()) FeedbackStats(cursor.getInt(0), cursor.getInt(1), cursor.getInt(2)) else FeedbackStats()
+        }
     }
 
     // Reads take no lock: SQLiteDatabase is thread-safe, and with write-ahead logging a read
@@ -323,6 +369,7 @@ class HistoryStore(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, 
         _events.value = recentEvents
         reloadTranscripts()
         reloadLessonSummaries()
+        refreshFeedbackStats()
     }
 
     private fun reloadTranscripts() {
@@ -513,7 +560,8 @@ class HistoryStore(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, 
         text = getString(getColumnIndexOrThrow("text")),
         recordingName = nullableString("recording_name"),
         courseName = nullableString("course_name").orEmpty(),
-        audioOffsetMs = nullableLong("audio_offset_ms")
+        audioOffsetMs = nullableLong("audio_offset_ms"),
+        missedCall = getInt(getColumnIndexOrThrow("missed_call")) == 1
     )
 
     private fun Cursor.toHistoryEvent(): HistoryEvent = HistoryEvent(
@@ -529,7 +577,8 @@ class HistoryStore(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, 
         answer = nullableString("answer"),
         recordingName = nullableString("recording_name"),
         recordingOffsetMs = nullableLong("recording_offset_ms"),
-        courseName = nullableString("course_name").orEmpty()
+        courseName = nullableString("course_name").orEmpty(),
+        feedback = CueFeedback.fromCode(getInt(getColumnIndexOrThrow("feedback")))
     )
 
     private fun Cursor.nullableString(column: String): String? {

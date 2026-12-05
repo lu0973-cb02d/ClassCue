@@ -9,7 +9,7 @@ package com.classcue.kexing.data
  * incrementally as rows are written and only recomputed for a lesson when it is deleted.
  */
 internal object HistorySchema {
-    const val DATABASE_VERSION = 5
+    const val DATABASE_VERSION = 6
 
     /** Groups rows without a recording (pre-0.2.4 data) by calendar day, like ArchiveAssembler. */
     const val LESSON_KEY_EXPR =
@@ -79,6 +79,11 @@ internal object HistorySchema {
             SELECT 'E' AS kind, id, created_at, transcript AS text, answer, course_name, recording_name
             FROM events WHERE transcript LIKE ? ESCAPE '\' OR answer LIKE ? ESCAPE '\'
         ) ORDER BY created_at DESC, id DESC LIMIT ?"""
+
+    const val FEEDBACK_STATS = """SELECT
+        (SELECT COUNT(*) FROM events WHERE feedback = 1),
+        (SELECT COUNT(*) FROM events WHERE feedback = 2),
+        (SELECT COUNT(*) FROM transcripts WHERE missed_call = 1)"""
 
     fun lessonKey(recordingName: String?, createdAt: Long): String =
         recordingName?.trim()?.takeIf { it.isNotEmpty() }

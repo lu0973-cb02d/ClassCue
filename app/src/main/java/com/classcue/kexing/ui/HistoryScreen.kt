@@ -48,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.classcue.kexing.model.CueFeedback
 import com.classcue.kexing.model.HistoryEvent
 import com.classcue.kexing.model.LessonSummary
 import com.classcue.kexing.model.RecordingInfo
@@ -89,6 +90,8 @@ internal fun HistoryScreen(
     onExportLessonMarkdown: (LessonSummary) -> Unit,
     onDeleteLesson: (LessonSummary) -> Unit,
     aiEnabled: Boolean,
+    onEventFeedback: (HistoryEvent, CueFeedback) -> Unit = { _, _ -> },
+    onMarkMissed: (TranscriptRecord, Boolean) -> Unit = { _, _ -> },
     loadLesson: suspend (LessonSummary) -> LessonArchive?,
     searchHistory: suspend (String) -> List<SearchHit>,
     openedLesson: OpenedLesson?,
@@ -184,7 +187,9 @@ internal fun HistoryScreen(
                 onBack = { onOpenLesson(null) },
                 onExport = { onExportLessonMarkdown(opened.summary) },
                 onDelete = { lessonToDelete = opened.summary },
-                onRetryEvent = onRetryEvent
+                onRetryEvent = onRetryEvent,
+                onEventFeedback = onEventFeedback,
+                onMarkMissed = onMarkMissed
             )
         }
         return
@@ -263,7 +268,13 @@ internal fun HistoryScreen(
         } else if (view == HistoryView.EVENTS) {
             if (events.isEmpty()) item { EmptyCard("还没有提醒记录", "检测到点名或提问后会保存在这里。") }
             items(events, key = { it.id }) { event ->
-                EventCard(event = event, canRetry = aiEnabled, onRetry = { onRetryEvent(event) }, showCourse = true)
+                EventCard(
+                    event = event,
+                    canRetry = aiEnabled,
+                    onRetry = { onRetryEvent(event) },
+                    showCourse = true,
+                    onFeedback = { onEventFeedback(event, it) }
+                )
             }
             if (events.isNotEmpty()) {
                 item {
@@ -376,7 +387,14 @@ internal fun LessonSummaryCard(
 }
 
 @Composable
-internal fun EventCard(event: HistoryEvent, canRetry: Boolean, onRetry: () -> Unit, showCourse: Boolean = false) {
+internal fun EventCard(
+    event: HistoryEvent,
+    canRetry: Boolean,
+    onRetry: () -> Unit,
+    showCourse: Boolean = false,
+    /** Null hides the "有用 / 误报" buttons. */
+    onFeedback: ((CueFeedback) -> Unit)? = null
+) {
     Card(shape = MaterialTheme.shapes.medium) {
         Column(Modifier.padding(16.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -396,6 +414,17 @@ internal fun EventCard(event: HistoryEvent, canRetry: Boolean, onRetry: () -> Un
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 RiskLabel(event.risk)
                 Text("置信度 ${(event.confidence * 100).roundToInt()}%", style = MaterialTheme.typography.labelMedium)
+            }
+            if (onFeedback != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
+                    Text("这条提醒：", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FeedbackChip("有用", event.feedback == CueFeedback.USEFUL) {
+                        onFeedback(if (event.feedback == CueFeedback.USEFUL) CueFeedback.NONE else CueFeedback.USEFUL)
+                    }
+                    FeedbackChip("误报", event.feedback == CueFeedback.FALSE_ALARM) {
+                        onFeedback(if (event.feedback == CueFeedback.FALSE_ALARM) CueFeedback.NONE else CueFeedback.FALSE_ALARM)
+                    }
+                }
             }
             if (!event.answer.isNullOrBlank()) {
                 HorizontalDivider(Modifier.padding(vertical = 12.dp))
@@ -563,6 +592,11 @@ private fun highlight(text: String, query: String): AnnotatedString = buildAnnot
         addStyle(style, index, index + query.length)
         from = index + query.length
     }
+}
+
+@Composable
+private fun FeedbackChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    FilterChip(selected = selected, onClick = onClick, label = { Text(label) })
 }
 
 @Composable

@@ -39,6 +39,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import com.classcue.kexing.model.CueFeedback
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -87,9 +89,15 @@ internal fun LessonDetailScreen(
     onBack: () -> Unit,
     onExport: () -> Unit,
     onDelete: () -> Unit,
-    onRetryEvent: (HistoryEvent) -> Unit
+    onRetryEvent: (HistoryEvent) -> Unit,
+    onEventFeedback: (HistoryEvent, CueFeedback) -> Unit = { _, _ -> },
+    onMarkMissed: (TranscriptRecord, Boolean) -> Unit = { _, _ -> }
 ) {
     BackHandler(onBack = onBack)
+    // The lesson is loaded once; marks made on this page are kept here so they show at once.
+    val feedback = remember(summary) { mutableStateMapOf<Long, CueFeedback>() }
+    val missed = remember(summary) { mutableStateMapOf<Long, Boolean>() }
+    var markingMissed by rememberSaveable { mutableStateOf(false) }
     val load by produceState(LessonLoad(null, done = false), summary) {
         value = LessonLoad(loadLesson(summary), done = true)
     }
@@ -171,17 +179,24 @@ internal fun LessonDetailScreen(
                             label = { Text("只看提醒 $alertCount") }
                         )
                     }
+                    if (items.any { it is TimelineItem.Line }) {
+                        Spacer(Modifier.width(Spacing.sm))
+                        FilterChip(
+                            selected = markingMissed,
+                            onClick = { markingMissed = !markingMissed },
+                            label = { Text("标记漏报") }
+                        )
+                    }
                     Spacer(Modifier.weight(1f))
-                    TextButton(onClick = onExport) {
-                        Icon(Icons.Rounded.Save, null)
-                        Spacer(Modifier.width(4.dp))
-                        Text("导出")
-                    }
-                    TextButton(onClick = onDelete) {
-                        Icon(Icons.Rounded.Delete, null)
-                        Spacer(Modifier.width(4.dp))
-                        Text("删文字")
-                    }
+                    IconButton(onClick = onExport) { Icon(Icons.Rounded.Save, contentDescription = "导出本节 Markdown") }
+                    IconButton(onClick = onDelete) { Icon(Icons.Rounded.Delete, contentDescription = "删除本节文字") }
+                }
+                if (markingMissed) {
+                    Text(
+                        "点一下句子，标记为“老师其实在叫我，但没有提醒”；再点一下取消。标记会用于改进提醒，可在设置里导出。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
                 }
             }
             item {
@@ -205,14 +220,34 @@ internal fun LessonDetailScreen(
                 val offset = (item as? TimelineItem.Line)?.record?.audioOffsetMs
                     ?: recordingStart?.let { item.createdAt - it }
                 when (item) {
-                    is TimelineItem.Line -> TimelineLine(
-                        record = item.record,
-                        offsetMs = offset,
-                        highlighted = focusAt != null && item.createdAt == focusAt,
-                        onClick = { play(item) }
-                    )
+                    is TimelineItem.Line -> {
+                        val isMissed = missed[item.record.id] ?: item.record.missedCall
+                        TimelineLine(
+                            record = item.record,
+                            offsetMs = offset,
+                            highlighted = focusAt != null && item.createdAt == focusAt,
+                            missed = isMissed,
+                            onClick = {
+                                if (markingMissed) {
+                                    missed[item.record.id] = !isMissed
+                                    onMarkMissed(item.record, !isMissed)
+                                } else {
+                                    play(item)
+                                }
+                            }
+                        )
+                    }
                     is TimelineItem.Alert -> Column(Modifier.clickable { play(item) }) {
-                        EventCard(event = item.event, canRetry = aiEnabled, onRetry = { onRetryEvent(item.event) })
+                        val event = item.event.copy(feedback = feedback[item.event.id] ?: item.event.feedback)
+                        EventCard(
+                            event = event,
+                            canRetry = aiEnabled,
+                            onRetry = { onRetryEvent(item.event) },
+                            onFeedback = { value ->
+                                feedback[item.event.id] = value
+                                onEventFeedback(item.event, value)
+                            }
+                        )
                     }
                 }
             }
@@ -270,7 +305,13 @@ private fun PlayerBar(player: LessonPlayer) {
 }
 
 @Composable
-private fun TimelineLine(record: TranscriptRecord, offsetMs: Long?, highlighted: Boolean, onClick: () -> Unit) {
+private fun TimelineLine(
+    record: TranscriptRecord,
+    offsetMs: Long?,
+    highlighted: Boolean,
+    missed: Boolean,
+    onClick: () -> Unit
+) {
     Card(
         shape = MaterialTheme.shapes.small,
         colors = CardDefaults.cardColors(
@@ -291,6 +332,10 @@ private fun TimelineLine(record: TranscriptRecord, offsetMs: Long?, highlighted:
             }
             SelectionContainer(Modifier.weight(1f)) {
                 Text(record.text, style = MaterialTheme.typography.bodyLarge)
+            }
+            if (missed) {
+                Spacer(Modifier.width(Spacing.sm))
+                StatusBadge("漏报", tone = Tone.WARNING, description = "已标记为漏报")
             }
         }
     }

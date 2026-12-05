@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.FileProvider
 import androidx.core.content.edit
 import androidx.lifecycle.lifecycleScope
+import com.classcue.kexing.data.FeedbackCorpus
 import com.classcue.kexing.data.MarkdownExporter
 import com.classcue.kexing.engine.ClassCueRuntime
 import com.classcue.kexing.engine.ClassReminders
@@ -94,6 +95,7 @@ class MainActivity : ComponentActivity() {
             val events by ClassCueApplication.historyStore.events.collectAsState()
             val transcripts by ClassCueApplication.historyStore.transcripts.collectAsState()
             val lessonSummaries by ClassCueApplication.historyStore.lessonSummaries.collectAsState()
+            val feedbackStats by ClassCueApplication.historyStore.feedbackStats.collectAsState()
             val recordings by ClassCueApplication.recordingRepository.recordings.collectAsState()
             val modelStates by ClassCueApplication.modelRepository.states.collectAsState()
             val interruptedSession by SessionRecovery.interrupted.collectAsState()
@@ -163,7 +165,15 @@ class MainActivity : ComponentActivity() {
                     onOpenBatterySettings = { openBatterySettings() },
                     onRequestPermissions = { requestMissingPermissions() },
                     openLessonRequest = openLessonRequest.value,
-                    onConsumeOpenLessonRequest = { openLessonRequest.value = null }
+                    onConsumeOpenLessonRequest = { openLessonRequest.value = null },
+                    onEventFeedback = { id, value ->
+                        lifecycleScope.launch(Dispatchers.IO) { ClassCueApplication.historyStore.setFeedback(id, value) }
+                    },
+                    onMarkMissed = { id, missed ->
+                        lifecycleScope.launch(Dispatchers.IO) { ClassCueApplication.historyStore.setMissedCall(id, missed) }
+                    },
+                    feedbackStats = feedbackStats,
+                    onExportFeedback = { exportFeedback() }
                 )
                 readinessIssues.value?.let { issues ->
                     StartReadinessDialog(
@@ -463,6 +473,33 @@ class MainActivity : ComponentActivity() {
                     error.message ?: "Markdown 导出失败",
                     Toast.LENGTH_LONG
                 ).show()
+            }
+        }
+    }
+
+    private fun exportFeedback() {
+        lifecycleScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val items = ClassCueApplication.historyStore.feedbackItems()
+                    check(items.events.isNotEmpty() || items.missed.isNotEmpty()) { "还没有标记过提醒或漏报" }
+                    val directory = File(cacheDir, "exports").apply { mkdirs() }
+                    val file = File(directory, "课醒提醒反馈语料.tsv")
+                    file.writeText(
+                        FeedbackCorpus.write(items, ClassCueApplication.settingsStore.settings.value),
+                        Charsets.UTF_8
+                    )
+                    file
+                }
+            }.onSuccess { file ->
+                val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.files", file)
+                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                    type = "text/tab-separated-values"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }, "导出提醒反馈语料"))
+            }.onFailure { error ->
+                Toast.makeText(this@MainActivity, error.message ?: "语料导出失败", Toast.LENGTH_LONG).show()
             }
         }
     }

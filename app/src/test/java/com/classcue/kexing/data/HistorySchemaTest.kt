@@ -110,6 +110,21 @@ class HistorySchemaTest {
     }
 
     @Test
+    fun feedbackStatsCountEachVerdict() {
+        // Columns added by the version 6 migration.
+        exec("ALTER TABLE events ADD COLUMN feedback INTEGER NOT NULL DEFAULT 0")
+        exec("ALTER TABLE transcripts ADD COLUMN missed_call INTEGER NOT NULL DEFAULT 0")
+        seed()
+        exec("UPDATE events SET feedback = 1 WHERE id = (SELECT MIN(id) FROM events)")
+        exec("UPDATE events SET feedback = 2 WHERE id = (SELECT MAX(id) FROM events)")
+        exec("UPDATE transcripts SET missed_call = 1 WHERE id = (SELECT MIN(id) FROM transcripts)")
+
+        val stats = query(HistorySchema.FEEDBACK_STATS) { rs -> listOf(rs.getInt(1), rs.getInt(2), rs.getInt(3)) }.single()
+
+        assertEquals(listOf(1, 1, 1), stats)
+    }
+
+    @Test
     fun likePatternEscapesBackslashFirst() {
         assertEquals("%a\\\\b\\%c\\_d%", HistorySchema.likePattern(" a\\b%c_d "))
     }

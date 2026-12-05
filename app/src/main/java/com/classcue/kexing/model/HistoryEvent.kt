@@ -14,5 +14,6 @@ data class HistoryEvent(
     val answer: String? = null,
     val recordingName: String? = null,
     val recordingOffsetMs: Long? = null,
-    val courseName: String = ""
+    val courseName: String = "",
+    val feedback: CueFeedback = CueFeedback.NONE
 )
