@@ -261,6 +261,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestStart() {
+        if (SelfTestRunner.running.value) {
+            // Two recognizers at once would hold two models in memory.
+            Toast.makeText(this, "正在自检，完成后再开始听课", Toast.LENGTH_SHORT).show()
+            return
+        }
         if (hasAudioPermission() && hasNotificationPermission()) {
             startAfterReadinessCheck()
             return
