@@ -9,7 +9,7 @@ package com.classcue.kexing.data
  * incrementally as rows are written and only recomputed for a lesson when it is deleted.
  */
 internal object HistorySchema {
-    const val DATABASE_VERSION = 4
+    const val DATABASE_VERSION = 5
 
     /** Groups rows without a recording (pre-0.2.4 data) by calendar day, like ArchiveAssembler. */
     const val LESSON_KEY_EXPR =

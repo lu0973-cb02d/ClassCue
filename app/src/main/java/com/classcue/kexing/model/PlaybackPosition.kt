@@ -12,6 +12,12 @@ object PlaybackPosition {
     private const val ENDPOINT_DELAY_MS = 1_800L
     private const val MS_PER_CHARACTER = 250L
     private const val LEAD_IN_MS = 1_000L
+    /**
+     * Lead-in before a measured sentence start. The start is the audio chunk (about 0.1-0.2 s)
+     * whose decoding first produced text, which lags the first spoken syllable by a fraction of
+     * a second.
+     */
+    private const val MEASURED_LEAD_IN_MS = 1_200L
 
     /** Recording start encoded in names like `class_1760500000000.wav`. */
     fun recordingStartedAt(recordingName: String?): Long? = recordingName
@@ -19,6 +25,22 @@ object PlaybackPosition {
         ?.removePrefix("class_")
         ?.substringBefore('_')
         ?.toLongOrNull()
+
+    /**
+     * Where to start playback for a line: its measured position in the recording when one was
+     * saved (lines from 0.3.0 on), otherwise the estimate below.
+     */
+    fun startMs(
+        audioOffsetMs: Long?,
+        createdAt: Long,
+        recordingStartedAt: Long,
+        text: String,
+        durationMs: Long? = null
+    ): Long {
+        if (audioOffsetMs == null) return estimateStartMs(createdAt, recordingStartedAt, text, durationMs)
+        val start = (audioOffsetMs - MEASURED_LEAD_IN_MS).coerceAtLeast(0L)
+        return if (durationMs != null && durationMs > 0L) start.coerceAtMost(durationMs - 1L) else start
+    }
 
     fun estimateStartMs(createdAt: Long, recordingStartedAt: Long, text: String, durationMs: Long? = null): Long {
         val characters = text.lineSequence().lastOrNull { it.isNotBlank() }?.trim()?.length ?: 0

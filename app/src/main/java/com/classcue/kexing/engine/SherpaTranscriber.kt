@@ -34,12 +34,13 @@ class SherpaTranscriber(
     private val onStatus: (String) -> Unit,
     private val onReady: () -> Unit,
     private val onPartial: (String) -> Unit,
-    private val onFinal: (String) -> Unit,
+    /** A finished sentence and where it starts in the recording (ms), when known. */
+    private val onFinal: (String, Long?) -> Unit,
     private val onFallback: () -> Unit,
     private val onError: (String) -> Unit
 ) : TranscriberEngine {
     companion object {
-        private val END = ByteArray(0)
+        private val END = AudioChunk.END
         private const val SAMPLE_RATE = 16_000
         private const val QUEUE_CAPACITY = 600
         private const val DRAIN_TIMEOUT_MS = 15_000L
@@ -49,9 +50,12 @@ class SherpaTranscriber(
     }
 
     private val running = AtomicBoolean(false)
-    private val queue = ArrayBlockingQueue<ByteArray>(QUEUE_CAPACITY)
+    private val queue = ArrayBlockingQueue<AudioChunk>(QUEUE_CAPACITY)
     private var worker: Thread? = null
-    @Volatile private var fallback: TranscriberEngine? = null
+    /** Positions are assigned on the capturing thread; the sentence start on the worker. */
+    private val offerClock = UtteranceClock()
+    private val sentenceClock = UtteranceClock()
+    @Volatile private var fallback: OfflineTranscriber? = null
     @Volatile private var droppedChunks = 0
     @Volatile private var lastBackpressureNoticeAt = 0L
 
@@ -61,12 +65,14 @@ class SherpaTranscriber(
     }
 
     override fun offer(pcm: ByteArray) {
+        if (pcm.isEmpty()) return
+        val chunk = offerClock.stamp(pcm)
         fallback?.let {
-            it.offer(pcm)
+            it.offerChunk(chunk)
             return
         }
-        if (!running.get() || pcm.isEmpty()) return
-        val accepted = runCatching { queue.offer(pcm, 50, TimeUnit.MILLISECONDS) }.getOrDefault(false)
+        if (!running.get()) return
+        val accepted = runCatching { queue.offer(chunk, 50, TimeUnit.MILLISECONDS) }.getOrDefault(false)
         if (!accepted) {
             droppedChunks++
             val now = System.currentTimeMillis()
@@ -134,7 +140,7 @@ class SherpaTranscriber(
                 small.start()
                 while (true) {
                     val pending = queue.poll() ?: break
-                    if (pending !== END) small.offer(pending)
+                    if (pending !== END) small.offerChunk(pending)
                 }
             } else {
                 onError(reason)
@@ -152,18 +158,19 @@ class SherpaTranscriber(
         var previousPartial = ""
         try {
             while (true) {
-                val pcm = queue.poll(500, TimeUnit.MILLISECONDS) ?: continue
-                if (pcm === END) {
+                val chunk = queue.poll(500, TimeUnit.MILLISECONDS) ?: continue
+                if (chunk === END) {
                     flushLastUtterance(online, stream, offline, utterance)
                     break
                 }
-                val samples = pcm16ToFloat(pcm)
+                val samples = pcm16ToFloat(chunk.pcm)
                 if (samples.isEmpty()) continue
                 if (offline != null) utterance += samples
                 stream.acceptWaveform(samples, SAMPLE_RATE)
                 while (online.isReady(stream)) online.decode(stream)
 
                 val text = normalize(online.getResult(stream).text)
+                if (text.isNotBlank()) sentenceClock.onText(chunk)
                 if (text.isNotBlank() && text != previousPartial) {
                     previousPartial = text
                     onPartial(text)
@@ -172,7 +179,8 @@ class SherpaTranscriber(
                     val finalText = if (text.isNotBlank() && offline != null) {
                         runSecondPass(offline, utterance).ifBlank { text }
                     } else text
-                    if (finalText.isNotBlank()) onFinal(finalText)
+                    val startMs = sentenceClock.finishSentence(fallback = chunk)
+                    if (finalText.isNotBlank()) onFinal(finalText, startMs)
                     previousPartial = ""
                     online.reset(stream)
                     if (offline == null || text.isBlank()) utterance.clear()
@@ -201,7 +209,7 @@ class SherpaTranscriber(
         val finalText = if (offline != null) {
             runSecondPass(offline, utterance, keepTrailingAudio = false).ifBlank { text }
         } else text
-        onFinal(finalText)
+        onFinal(finalText, sentenceClock.finishSentence(fallback = null))
     }
 
     private fun runSecondPass(

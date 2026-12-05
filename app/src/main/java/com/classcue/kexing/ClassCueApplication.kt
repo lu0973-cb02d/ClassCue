@@ -21,6 +21,9 @@ class ClassCueApplication : Application() {
         settingsStore = SettingsStore(this)
         secretStore = SecretStore(this)
         historyStore = HistoryStore(this)
+        // Opening the database and loading the recent history takes a noticeable moment on a
+        // large archive; the screens fill in when it is done.
+        Thread({ historyStore.reload() }, "classcue-history-load").start()
         recordingRepository = RecordingRepository(this)
         SessionRecovery.detect(this, recordingRepository)
         modelRepository = ModelRepository(this)

@@ -154,7 +154,7 @@ class ListenService : Service() {
                 onStatus = onStatus,
                 onReady = onReady,
                 onPartial = { text -> if (running.get()) processTranscript(text, isFinal = false) },
-                onFinal = { text -> if (running.get()) processTranscript(text, isFinal = true) },
+                onFinal = { text, startMs -> if (running.get()) processTranscript(text, isFinal = true, audioOffsetMs = startMs) },
                 onError = onError
             )
             TranscriptionModelSize.MEDIUM, TranscriptionModelSize.LARGE -> SherpaTranscriber(
@@ -167,7 +167,7 @@ class ListenService : Service() {
                 onStatus = onStatus,
                 onReady = onReady,
                 onPartial = { text -> if (running.get()) processTranscript(text, isFinal = false) },
-                onFinal = { text -> if (running.get()) processTranscript(text, isFinal = true) },
+                onFinal = { text, startMs -> if (running.get()) processTranscript(text, isFinal = true, audioOffsetMs = startMs) },
                 onFallback = {
                     recognizerLabel.set("小档 · 自动兼容")
                     ClassCueRuntime.update { it.copy(recognizerMode = "小档 · 自动兼容 · ${inputRouteLabel.get()}") }
@@ -380,7 +380,7 @@ class ListenService : Service() {
         updateListeningNotification(title)
     }
 
-    private fun processTranscript(rawText: String, isFinal: Boolean) {
+    private fun processTranscript(rawText: String, isFinal: Boolean, audioOffsetMs: Long? = null) {
         val text = rawText.trim()
         if (text.isBlank()) return
         val now = System.currentTimeMillis()
@@ -410,7 +410,8 @@ class ListenService : Service() {
             createdAt = now,
             text = text,
             recordingName = recordingEngine?.recordingFileName,
-            courseName = sessionCourseName
+            courseName = sessionCourseName,
+            audioOffsetMs = audioOffsetMs
         )
         runCatching { historyWriter.execute { ClassCueApplication.historyStore.insertTranscript(record) } }
             .onFailure { ClassCueApplication.historyStore.insertTranscript(record) }

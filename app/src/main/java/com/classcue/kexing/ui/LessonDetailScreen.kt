@@ -112,7 +112,15 @@ internal fun LessonDetailScreen(
             is TimelineItem.Line -> item.record.text
             is TimelineItem.Alert -> item.event.transcript
         }
-        player?.seekTo(PlaybackPosition.estimateStartMs(item.createdAt, start, text, player.durationMs))
+        // An alert raised on a finished sentence shares that sentence's timestamp, so it can use
+        // the sentence's measured position too.
+        val audioOffsetMs = when (item) {
+            is TimelineItem.Line -> item.record.audioOffsetMs
+            is TimelineItem.Alert -> lesson?.transcripts
+                ?.firstOrNull { it.createdAt == item.createdAt && it.audioOffsetMs != null }
+                ?.audioOffsetMs
+        }
+        player?.seekTo(PlaybackPosition.startMs(audioOffsetMs, item.createdAt, start, text, player.durationMs))
     }
 
     Column(Modifier.fillMaxSize()) {

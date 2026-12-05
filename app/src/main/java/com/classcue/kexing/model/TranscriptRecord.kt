@@ -5,5 +5,10 @@ data class TranscriptRecord(
     val createdAt: Long,
     val text: String,
     val recordingName: String?,
-    val courseName: String = ""
+    val courseName: String = "",
+    /**
+     * Where the sentence starts in the lesson recording, measured on the audio itself (samples
+     * fed to the recognizer). Null for lines saved before 0.3.0 and when unknown.
+     */
+    val audioOffsetMs: Long? = null
 )

@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import androidx.core.database.sqlite.transaction
 import com.classcue.kexing.engine.CueType
 import com.classcue.kexing.engine.RiskLevel
 import com.classcue.kexing.model.ArchiveAssembler
@@ -61,7 +62,11 @@ class HistoryStore(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, 
     private val _lessonSummaries = MutableStateFlow<List<LessonSummary>>(emptyList())
     val lessonSummaries: StateFlow<List<LessonSummary>> = _lessonSummaries
 
-    init { reload() }
+    init {
+        // Write-ahead logging lets the history screen read while a lesson is being saved, so
+        // neither waits for the other. The -wal/-shm files are excluded from backups like the db.
+        setWriteAheadLoggingEnabled(true)
+    }
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -95,6 +100,7 @@ class HistoryStore(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, 
             createLessonTable(db)
             db.execSQL(HistorySchema.REBUILD_ALL_LESSONS)
         }
+        if (oldVersion < 5) addColumnIfMissing(db, "transcripts", "audio_offset_ms", "INTEGER")
     }
 
     private fun createLessonTable(db: SQLiteDatabase) {
@@ -130,7 +136,8 @@ class HistoryStore(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, 
                 created_at INTEGER NOT NULL,
                 text TEXT NOT NULL,
                 recording_name TEXT,
-                course_name TEXT NOT NULL DEFAULT ''
+                course_name TEXT NOT NULL DEFAULT '',
+                audio_offset_ms INTEGER
             )""".trimIndent()
         )
     }
@@ -194,7 +201,10 @@ class HistoryStore(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, 
         _events.value = _events.value.map { if (it.id == id) it.copy(answer = answer) else it }
     }
 
-    @Synchronized
+    // Reads take no lock: SQLiteDatabase is thread-safe, and with write-ahead logging a read
+    // never waits for a write in progress. Writes stay serialized by @Synchronized so the
+    // in-memory previews are updated in the same order as the database.
+
     fun getEvent(id: Long): HistoryEvent? = readableDatabase.query(
         "events", null, "id = ?", arrayOf(id.toString()), null, null, null, "1"
     ).use { cursor -> if (cursor.moveToFirst()) cursor.toHistoryEvent() else null }
@@ -216,6 +226,7 @@ class HistoryStore(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, 
                     put("text", normalized.text)
                     put("recording_name", normalized.recordingName)
                     put("course_name", normalized.courseName)
+                    put("audio_offset_ms", normalized.audioOffsetMs)
                 }
             ).also {
                 db.addToLesson(normalized.courseName, normalized.recordingName, normalized.createdAt, 1, 0)
@@ -231,14 +242,11 @@ class HistoryStore(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, 
     }
 
     /** Loads all matching persisted text only when a lesson/course export or detail view requests it. */
-    @Synchronized
     fun archiveSnapshot(filter: ArchiveFilter = ArchiveFilter()): HistoryArchiveSnapshot =
         ArchiveAssembler.assemble(queryTranscripts(filter), queryEvents(filter))
 
-    @Synchronized
     fun archiveSnapshot(summary: LessonSummary): HistoryArchiveSnapshot = archiveSnapshot(summary.archiveFilter())
 
-    @Synchronized
     fun queryLessonSummaries(
         filter: ArchiveFilter = ArchiveFilter(),
         limit: Int = 100,
@@ -295,12 +303,15 @@ class HistoryStore(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, 
 
     @Synchronized
     fun deleteAll() {
-        writableDatabase.delete("events", null, null)
-        writableDatabase.delete("transcripts", null, null)
-        writableDatabase.delete("lessons", null, null)
+        writableDatabase.transaction {
+            delete("events", null, null)
+            delete("transcripts", null, null)
+            delete("lessons", null, null)
+        }
         reload()
     }
 
+    /** Fills the in-memory previews from disk; call once off the main thread at startup. */
     @Synchronized
     fun reload() {
         val recentEvents = mutableListOf<HistoryEvent>()
@@ -342,7 +353,6 @@ class HistoryStore(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, 
     }
 
     /** Searches transcripts, alerts and AI answers; newest first. */
-    @Synchronized
     fun search(query: String, limit: Int = 200): List<SearchHit> {
         if (query.isBlank()) return emptyList()
         val pattern = HistorySchema.likePattern(query)
@@ -502,7 +512,8 @@ class HistoryStore(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, 
         createdAt = getLong(getColumnIndexOrThrow("created_at")),
         text = getString(getColumnIndexOrThrow("text")),
         recordingName = nullableString("recording_name"),
-        courseName = nullableString("course_name").orEmpty()
+        courseName = nullableString("course_name").orEmpty(),
+        audioOffsetMs = nullableLong("audio_offset_ms")
     )
 
     private fun Cursor.toHistoryEvent(): HistoryEvent = HistoryEvent(

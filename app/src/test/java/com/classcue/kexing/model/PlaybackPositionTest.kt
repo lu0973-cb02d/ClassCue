@@ -31,4 +31,24 @@ class PlaybackPositionTest {
         assertEquals(0L, PlaybackPosition.estimateStartMs(1_001_000L, 1_000_000L, "开头"))
         assertEquals(29_999L, PlaybackPosition.estimateStartMs(2_000_000L, 1_000_000L, "x", durationMs = 30_000L))
     }
+
+    @Test
+    fun measuredOffsetWinsOverTheEstimate() {
+        // Recognized 30 s after the sentence started (a slow phone): the estimate would be far off.
+        assertEquals(28_800L, PlaybackPosition.startMs(30_000L, 1_090_000L, 1_000_000L, "一二三四五六七八九十"))
+    }
+
+    @Test
+    fun measuredOffsetIsClamped() {
+        assertEquals(0L, PlaybackPosition.startMs(500L, 1_010_000L, 1_000_000L, "一二"))
+        assertEquals(9_999L, PlaybackPosition.startMs(50_000L, 1_060_000L, 1_000_000L, "一二", durationMs = 10_000L))
+    }
+
+    @Test
+    fun withoutAMeasuredOffsetTheEstimateIsUsed() {
+        assertEquals(
+            PlaybackPosition.estimateStartMs(1_060_000L, 1_000_000L, "一二三四五六七八九十"),
+            PlaybackPosition.startMs(null, 1_060_000L, 1_000_000L, "一二三四五六七八九十")
+        )
+    }
 }

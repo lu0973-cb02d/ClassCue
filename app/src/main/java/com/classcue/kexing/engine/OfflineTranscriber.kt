@@ -18,20 +18,23 @@ class OfflineTranscriber(
     private val onStatus: (String) -> Unit,
     private val onReady: () -> Unit,
     private val onPartial: (String) -> Unit,
-    private val onFinal: (String) -> Unit,
+    /** A finished sentence and where it starts in the recording (ms), when known. */
+    private val onFinal: (String, Long?) -> Unit,
     private val onError: (String) -> Unit
 ) : TranscriberEngine {
     companion object {
         private const val ASSET_MODEL = "vosk-model-small-cn-0.22"
         private const val INSTALLED_MODEL = "vosk-small-cn-0.22"
-        private val END = ByteArray(0)
+        private val END = AudioChunk.END
         private const val QUEUE_CAPACITY = 600
         private const val DRAIN_TIMEOUT_MS = 15_000L
     }
 
     private val running = AtomicBoolean(false)
-    private val queue = ArrayBlockingQueue<ByteArray>(QUEUE_CAPACITY)
+    private val queue = ArrayBlockingQueue<AudioChunk>(QUEUE_CAPACITY)
     private var worker: Thread? = null
+    private val offerClock = UtteranceClock()
+    private val sentenceClock = UtteranceClock()
     @Volatile private var droppedChunks = 0
     @Volatile private var lastBackpressureNoticeAt = 0L
 
@@ -41,8 +44,14 @@ class OfflineTranscriber(
     }
 
     override fun offer(pcm: ByteArray) {
-        if (!running.get() || pcm.isEmpty()) return
-        val accepted = runCatching { queue.offer(pcm, 50, TimeUnit.MILLISECONDS) }.getOrDefault(false)
+        if (pcm.isEmpty()) return
+        offerChunk(offerClock.stamp(pcm))
+    }
+
+    /** Takes audio whose recording position was assigned elsewhere (fallback from Sherpa). */
+    internal fun offerChunk(chunk: AudioChunk) {
+        if (!running.get() || chunk.pcm.isEmpty()) return
+        val accepted = runCatching { queue.offer(chunk, 50, TimeUnit.MILLISECONDS) }.getOrDefault(false)
         if (!accepted) {
             droppedChunks++
             val now = System.currentTimeMillis()
@@ -71,14 +80,17 @@ class OfflineTranscriber(
                     onReady()
                     var previousPartial = ""
                     while (running.get() || queue.isNotEmpty()) {
-                        val pcm = queue.poll(500, TimeUnit.MILLISECONDS) ?: continue
-                        if (pcm === END) break
+                        val chunk = queue.poll(500, TimeUnit.MILLISECONDS) ?: continue
+                        if (chunk === END) break
+                        val pcm = chunk.pcm
                         if (recognizer.acceptWaveForm(pcm, pcm.size)) {
                             val text = resultText(recognizer.result, "text")
-                            if (text.isNotBlank()) onFinal(text)
+                            val startMs = sentenceClock.finishSentence(fallback = chunk)
+                            if (text.isNotBlank()) onFinal(text, startMs)
                             previousPartial = ""
                         } else {
                             val partial = resultText(recognizer.partialResult, "partial")
+                            if (partial.isNotBlank()) sentenceClock.onText(chunk)
                             if (partial.isNotBlank() && partial != previousPartial) {
                                 previousPartial = partial
                                 onPartial(partial)
@@ -86,7 +98,7 @@ class OfflineTranscriber(
                         }
                     }
                     val finalText = resultText(recognizer.finalResult, "text")
-                    if (finalText.isNotBlank()) onFinal(finalText)
+                    if (finalText.isNotBlank()) onFinal(finalText, sentenceClock.finishSentence(fallback = null))
                 }
             }
         } catch (error: Throwable) {

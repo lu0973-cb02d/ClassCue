@@ -115,7 +115,9 @@ class MainActivity : ComponentActivity() {
                         ClassCueApplication.secretStore.deleteApiKey(profileId)
                         apiKeysState.value = apiKeysState.value - profileId
                     },
-                    onDeleteHistory = { ClassCueApplication.historyStore.deleteAll() },
+                    onDeleteHistory = {
+                        lifecycleScope.launch(Dispatchers.IO) { ClassCueApplication.historyStore.deleteAll() }
+                    },
                     onRetryAi = { eventId, question, profileIds ->
                         retryAi(eventId, question, profileIds)
                     },
