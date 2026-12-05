@@ -58,6 +58,8 @@ class MainActivity : ComponentActivity() {
     private val courseConfirmRequest = mutableStateOf<String?>(null)
     /** Problems found right before starting a lesson; non-null shows the readiness dialog. */
     private val readinessIssues = mutableStateOf<List<StartReadiness.Issue>?>(null)
+    /** Set when the lesson summary notification is tapped; the root opens that lesson. */
+    private val openLessonRequest = mutableStateOf<String?>(null)
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -159,7 +161,9 @@ class MainActivity : ComponentActivity() {
                     onOpenNotificationSettings = { openNotificationSettings() },
                     onOpenLiveUpdateSettings = { openLiveUpdateSettings() },
                     onOpenBatterySettings = { openBatterySettings() },
-                    onRequestPermissions = { requestMissingPermissions() }
+                    onRequestPermissions = { requestMissingPermissions() },
+                    openLessonRequest = openLessonRequest.value,
+                    onConsumeOpenLessonRequest = { openLessonRequest.value = null }
                 )
                 readinessIssues.value?.let { issues ->
                     StartReadinessDialog(
@@ -187,6 +191,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleReminderIntent(intent: Intent?) {
+        intent?.getStringExtra(ListenService.EXTRA_OPEN_RECORDING)?.let { recording ->
+            openLessonRequest.value = recording
+            intent.removeExtra(ListenService.EXTRA_OPEN_RECORDING)
+        }
         if (intent?.getBooleanExtra(ClassReminders.EXTRA_CONFIRM_COURSE, false) != true) return
         courseConfirmRequest.value = intent.getStringExtra(ClassReminders.EXTRA_COURSE_NAME).orEmpty()
         // Consume the extra so a configuration change does not reopen the dialog.

@@ -98,7 +98,10 @@ fun ClassCueRoot(
     onOpenNotificationSettings: () -> Unit,
     onOpenLiveUpdateSettings: () -> Unit,
     onOpenBatterySettings: () -> Unit,
-    onRequestPermissions: () -> Unit
+    onRequestPermissions: () -> Unit,
+    /** Recording file name of a lesson to open (from the lesson summary notification). */
+    openLessonRequest: String? = null,
+    onConsumeOpenLessonRequest: () -> Unit = {}
 ) {
     var destination by rememberSaveable { mutableStateOf(Destination.LISTEN) }
     // Second-level pages. They are saved by key so rotation or process recreation reopens them.
@@ -111,6 +114,17 @@ fun ClassCueRoot(
     val lessonPageOpen = destination == Destination.HISTORY && openedLesson != null
     val settingsPage = settingsSection.takeIf { destination == Destination.SETTINGS }
     BackHandler(enabled = settingsPage != null) { settingsSection = null }
+    LaunchedEffect(openLessonRequest, lessonSummaries) {
+        val recording = openLessonRequest ?: return@LaunchedEffect
+        val lesson = lessonSummaries.firstOrNull { it.recordingName == recording }
+        // The new lesson may not be in the list yet; wait for it unless the list is already loaded
+        // and simply has no text for that recording.
+        if (lesson == null && lessonSummaries.isEmpty()) return@LaunchedEffect
+        destination = Destination.HISTORY
+        openedLessonKey = lesson?.let(::lessonKey)
+        openedLessonFocus = null
+        onConsumeOpenLessonRequest()
+    }
     LaunchedEffect(courseConfirmRequest) {
         if (courseConfirmRequest != null) destination = Destination.LISTEN
     }

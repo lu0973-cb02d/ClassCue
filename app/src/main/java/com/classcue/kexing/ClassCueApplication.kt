@@ -85,6 +85,16 @@ class ClassCueApplication : Application() {
             setShowBadge(false)
         }
         channels += NotificationChannel(
+            CHANNEL_LESSON_SUMMARY,
+            "课后小结",
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = "每节课结束后汇总转写和提醒数量；不响铃、不震动"
+            setSound(null, null)
+            enableVibration(false)
+            setShowBadge(false)
+        }
+        channels += NotificationChannel(
             CHANNEL_MODEL_DOWNLOAD,
             "离线模型下载",
             NotificationManager.IMPORTANCE_LOW
@@ -103,6 +113,7 @@ class ClassCueApplication : Application() {
         const val CHANNEL_ALERT_HONOR = "classcue_alert_v3_honor"
         const val CHANNEL_MODEL_DOWNLOAD = "classcue_model_download_v1"
         const val CHANNEL_CLASS_REMINDER = "classcue_class_reminder_v1"
+        const val CHANNEL_LESSON_SUMMARY = "classcue_lesson_summary_v1"
 
         fun alertChannelId(phoneVibrationEnabled: Boolean): String =
             if (isHonorDevice() && phoneVibrationEnabled) CHANNEL_ALERT_HONOR else CHANNEL_ALERT

@@ -58,6 +58,11 @@ class ListenService : Service() {
     @Volatile private var storageLevel = StorageGuard.Level.OK
     @Volatile private var endPlan: LessonEndPlanner.Plan? = null
     @Volatile private var endPrompted = false
+    @Volatile private var autoStopped = false
+    @Volatile private var sessionRecordingName: String? = null
+    private val sessionTranscripts = AtomicInteger(0)
+    private val sessionAlerts = AtomicInteger(0)
+    private val answeredEvents: MutableSet<Long> = ConcurrentHashMap.newKeySet()
     private val aiAnswers = ConcurrentHashMap<Long, ConcurrentHashMap<String, ModelAnswer>>()
     private val aiGenerations = ConcurrentHashMap<Long, AtomicInteger>()
 
@@ -116,6 +121,11 @@ class ListenService : Service() {
             autoStop = ClassCueApplication.settingsStore.settings.value.autoStopAfterClass
         )
         endPrompted = false
+        autoStopped = false
+        sessionRecordingName = null
+        sessionTranscripts.set(0)
+        sessionAlerts.set(0)
+        answeredEvents.clear()
         ClassCueRuntime.update {
             SessionState(
                 phase = SessionPhase.STARTING,
@@ -229,6 +239,7 @@ class ListenService : Service() {
                 ClassCueRuntime.update { it.copy(recognizerMode = "${recognizerLabel.get()} · $route") }
             },
             onFinalized = { file ->
+                sessionRecordingName = file.name
                 ClassCueApplication.recordingRepository.refresh()
                 ClassCueRuntime.update { it.copy(recordingName = file.name) }
             },
@@ -328,6 +339,7 @@ class ListenService : Service() {
         if (ClassCueApplication.settingsStore.settings.value.compressRecordings) {
             RecordingCompressionJob.schedule(this)
         }
+        if (wasRunning && sessionStartedAt > 0L) postLessonSummary()
         if (wasRunning) {
             ClassCueRuntime.update {
                 it.copy(
@@ -365,15 +377,48 @@ class ListenService : Service() {
                 notifyLessonEnd(plan)
             }
             LessonEndPlanner.Action.AUTO_STOP -> {
-                val course = sessionCourseName.ifBlank { "本节课" }
+                // The lesson summary posted on stop says it ended automatically.
+                autoStopped = true
                 requestStop()
-                notifyLessonEndText(
-                    title = "已自动结束并保存",
-                    detail = "《$course》下课后一直没有回应，课醒已结束听课并保存录音和文字。",
-                    withActions = false
-                )
             }
             LessonEndPlanner.Action.NONE -> Unit
+        }
+    }
+
+    /** One notification after the lesson: what was captured, and a tap opens that lesson. */
+    private fun postLessonSummary() {
+        val course = sessionCourseName.ifBlank { "未命名课程" }
+        val minutes = ((System.currentTimeMillis() - sessionStartedAt) / 60_000L).coerceAtLeast(0L)
+        val alerts = sessionAlerts.get()
+        val answered = answeredEvents.size
+        val detail = buildString {
+            append("《$course》约 ${formatElapsed(minutes * 60_000L)} · ${sessionTranscripts.get()} 句转写 · ")
+            append(if (alerts == 0) "没有课堂提醒" else "$alerts 条提醒")
+            if (answered > 0) append("（$answered 条有 AI 回答）")
+            append("。点此查看本节课。")
+        }
+        val title = if (autoStopped) "下课后没有回应，已自动结束并保存" else "本节课已保存"
+        val open = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            sessionRecordingName?.let { putExtra(EXTRA_OPEN_RECORDING, it) }
+        }
+        val notification = NotificationCompat.Builder(this, ClassCueApplication.CHANNEL_LESSON_SUMMARY)
+            .setSmallIcon(R.drawable.ic_stat_alert)
+            .setContentTitle(title)
+            .setContentText(detail)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(detail))
+            .setContentIntent(
+                PendingIntent.getActivity(
+                    this, NOTIFICATION_SUMMARY, open,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            )
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setAutoCancel(true)
+            .build()
+        getSystemService(NotificationManager::class.java).run {
+            cancel(NOTIFICATION_LESSON_END)
+            notify(NOTIFICATION_SUMMARY, notification)
         }
     }
 
@@ -565,6 +610,7 @@ class ListenService : Service() {
         )
         runCatching { historyWriter.execute { ClassCueApplication.historyStore.insertTranscript(record) } }
             .onFailure { ClassCueApplication.historyStore.insertTranscript(record) }
+        sessionTranscripts.incrementAndGet()
     }
 
     private fun deliverAlert(alert: CueEngine.Alert, now: Long, settings: AppSettings) {
@@ -587,6 +633,7 @@ class ListenService : Service() {
             )
         )
         latestCueEventId = eventId
+        sessionAlerts.incrementAndGet()
         notifyCue(eventId, result, alert.contextWindow, answer = null, settings, status = AnswerStatus.NONE)
         WearEngineBridge.sendCue(this, eventId, cueTitle(result), alert.contextWindow, settings)
 
@@ -708,6 +755,7 @@ class ListenService : Service() {
                             eventAnswers[profile.id] = modelAnswer
                             val combined = combineAnswers(eventAnswers.values.filter { it.final }, manualQuestion)
                             ClassCueApplication.historyStore.updateAnswer(eventId, combined)
+                            answeredEvents.add(eventId)
                             WearEngineBridge.sendAnswer(
                                 context = this@ListenService,
                                 eventId = eventId,
@@ -778,6 +826,16 @@ class ListenService : Service() {
             .setContentIntent(openAppIntent(eventId.toInt()))
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            // Shown on a lock screen that hides private content: the student still sees that
+            // they may be called, without the classroom text.
+            .setPublicVersion(
+                NotificationCompat.Builder(this, ClassCueApplication.alertChannelId(settings.phoneVibrationEnabled))
+                    .setSmallIcon(R.drawable.ic_stat_alert)
+                    .setContentTitle(cueTitle(result))
+                    .setContentText("解锁查看老师原话")
+                    .setCategory(NotificationCompat.CATEGORY_REMINDER)
+                    .build()
+            )
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setTicker(cueTitle(result))
             .setAutoCancel(true)
@@ -897,6 +955,8 @@ class ListenService : Service() {
         const val ACTION_RETRY_AI = "com.classcue.kexing.RETRY_AI"
         const val ACTION_KEEP_LISTENING = "com.classcue.kexing.KEEP_LISTENING"
         const val EXTRA_EVENT_ID = "event_id"
+        /** Recording file name of the lesson to open, set by the lesson summary notification. */
+        const val EXTRA_OPEN_RECORDING = "open_recording"
         const val EXTRA_QUESTION = "question"
         const val EXTRA_PROFILE_IDS = "profile_ids"
         private const val NOTIFICATION_LISTENING = 2001
@@ -905,6 +965,7 @@ class ListenService : Service() {
         private const val CAPTURE_CHECK_INTERVAL_MS = 2_000L
         private const val NOTIFICATION_STORAGE = 2300
         private const val NOTIFICATION_LESSON_END = 2400
+        private const val NOTIFICATION_SUMMARY = 2500
         /** Free space is checked every 30 s (15 capture checks). */
         private const val STORAGE_CHECK_EVERY = 15
         private const val WAKE_LOCK_TIMEOUT_MS = 8L * 60L * 60L * 1_000L
