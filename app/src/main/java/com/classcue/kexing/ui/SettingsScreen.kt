@@ -775,7 +775,7 @@ internal fun SettingsScreen(
                     SectionCard("后台驻留", "上课时保持录音与识别") {
                         SettingSwitchRow(
                             title = "下课后自动结束",
-                            subtitle = "按课程表下课 5 分钟后提醒结束；没有课表时听满 3 小时提醒。提醒后 25 分钟仍没回应，就自动结束并保存。关闭后只提醒、不自动结束",
+                            subtitle = "按课程表下课 5 分钟后提醒结束；没有课表时听满 3 小时提醒。提醒后 25 分钟仍没回应，就自动结束并保存；那时如果正在上课，会等到下课后。关闭后只提醒、不自动结束",
                             checked = settings.autoStopAfterClass,
                             onChecked = { value -> onUpdateSettings { it.copy(autoStopAfterClass = value) } }
                         )
