@@ -37,7 +37,9 @@ class SherpaTranscriber(
     /** A finished sentence and where it starts in the recording (ms), when known. */
     private val onFinal: (String, Long?) -> Unit,
     private val onFallback: () -> Unit,
-    private val onError: (String) -> Unit
+    private val onError: (String) -> Unit,
+    /** Shared by the recognizers of one lesson, so a restarted one keeps the recording position. */
+    private val offerClock: UtteranceClock = UtteranceClock()
 ) : TranscriberEngine {
     companion object {
         private val END = AudioChunk.END
@@ -53,7 +55,6 @@ class SherpaTranscriber(
     private val queue = ArrayBlockingQueue<AudioChunk>(QUEUE_CAPACITY)
     private var worker: Thread? = null
     /** Positions are assigned on the capturing thread; the sentence start on the worker. */
-    private val offerClock = UtteranceClock()
     private val sentenceClock = UtteranceClock()
     @Volatile private var fallback: OfflineTranscriber? = null
     @Volatile private var droppedChunks = 0

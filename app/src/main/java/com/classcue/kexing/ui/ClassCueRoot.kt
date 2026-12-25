@@ -106,6 +106,10 @@ fun ClassCueRoot(
     /** Recording file name of a lesson to open (from the lesson summary notification). */
     openLessonRequest: String? = null,
     onConsumeOpenLessonRequest: () -> Unit = {},
+    /** Event ID of an alert opened from its notification. */
+    openAlertRequest: Long? = null,
+    onConsumeOpenAlertRequest: () -> Unit = {},
+    onSwitchCourse: (String) -> Unit = {},
     onEventFeedback: (Long, CueFeedback) -> Unit = { _, _ -> },
     onMarkMissed: (Long, Boolean) -> Unit = { _, _ -> },
     feedbackStats: FeedbackStats = FeedbackStats(),
@@ -142,6 +146,28 @@ fun ClassCueRoot(
     }
     LaunchedEffect(courseConfirmRequest) {
         if (courseConfirmRequest != null) destination = Destination.LISTEN
+    }
+    var showAlert by remember { mutableStateOf(false) }
+    LaunchedEffect(openAlertRequest, lessonSummaries.isEmpty()) {
+        val id = openAlertRequest ?: return@LaunchedEffect
+        val listening = session.phase != SessionPhase.STOPPED
+        // After a cold start the history is still loading; this restarts as soon as it is there.
+        if (!listening && lessonSummaries.isEmpty()) delay(HISTORY_LOAD_WAIT_MS)
+        val event = events.firstOrNull { it.id == id }
+        val current = listening && (event == null || event.createdAt >= (session.startedAt ?: 0L))
+        val lesson = event?.let { alert ->
+            lessonSummaries.firstOrNull { it.recordingName == alert.recordingName && it.courseName == alert.courseName }
+        }
+        if (!current && event != null && lesson != null) {
+            // Its lesson is over; the lesson page has the alert between the sentences around it.
+            destination = Destination.HISTORY
+            openedLessonKey = lessonKey(lesson)
+            openedLessonFocus = event.createdAt
+        } else {
+            destination = Destination.LISTEN
+            showAlert = current
+        }
+        onConsumeOpenAlertRequest()
     }
     var retryEvent by remember { mutableStateOf<HistoryEvent?>(null) }
     retryEvent?.let { event ->
@@ -233,7 +259,10 @@ fun ClassCueRoot(
                 confirmRequest = courseConfirmRequest,
                 onConsumeConfirmRequest = onConsumeCourseConfirmRequest,
                 onRetryEvent = { retryEvent = it },
-                onEventFeedback = { event, value -> onEventFeedback(event.id, value) }
+                onEventFeedback = { event, value -> onEventFeedback(event.id, value) },
+                onSwitchCourse = onSwitchCourse,
+                showAlert = showAlert,
+                onAlertShown = { showAlert = false }
             )
             Destination.SCHEDULE -> {
                 var clock by remember { mutableStateOf(LocalDateTime.now()) }
@@ -316,3 +345,5 @@ fun ClassCueRoot(
         }
     }
 }
+
+private const val HISTORY_LOAD_WAIT_MS = 1_500L

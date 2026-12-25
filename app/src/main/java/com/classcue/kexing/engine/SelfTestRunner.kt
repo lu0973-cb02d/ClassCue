@@ -111,19 +111,12 @@ object SelfTestRunner {
         val percent = (alert.result.confidence * 100).roundToInt()
         set(
             Judge.DECISION, State.PASSED,
-            "判断为“${cueTitle(alert.result.type)}”，置信度 $percent%" + if (alert.early) "，句子没说完就提醒了" else ""
+            "判断为“${CueTitles.of(alert.result.type, alert.result.reason)}”，置信度 $percent%" + if (alert.early) "，句子没说完就提醒了" else ""
         )
 
         set(Judge.BANNER, State.RUNNING, "正在发出提醒…")
         checkBanner(app, settings, alert)
         checkVibration(app, settings)
-    }
-
-    private fun cueTitle(type: CueType): String = when (type) {
-        CueType.ROLL_CALL -> "可能正在点名"
-        CueType.DIRECT_QUESTION -> "老师可能在问你"
-        CueType.GENERAL_QUESTION -> "老师提出了问题"
-        CueType.NONE -> "课堂记录"
     }
 
     private suspend fun synthesize(app: Context, text: String): ShortArray {
@@ -237,6 +230,7 @@ object SelfTestRunner {
                     .setAction(ListenService.ACTION_TEST_ALERT)
                     .putExtra(ListenService.EXTRA_TEST_TEXT, alert.contextWindow)
                     .putExtra(ListenService.EXTRA_TEST_TYPE, alert.result.type.name)
+                    .putExtra(ListenService.EXTRA_TEST_REASON, alert.result.reason)
             )
         }.isSuccess
         if (!sent) {
@@ -264,7 +258,7 @@ object SelfTestRunner {
             problems.isNotEmpty() -> set(Judge.BANNER, State.FAILED, "通知已发出，但${problems.joinToString("；")}。")
             else -> set(
                 Judge.BANNER, State.CHECK_YOURSELF,
-                "已发出。请确认屏幕顶部弹出过“${cueTitle(alert.result.type)}”横幅。" +
+                "已发出。请确认屏幕顶部弹出过“${CueTitles.of(alert.result.type, alert.result.reason)}”横幅。" +
                     if (quiet) "勿扰模式开着，上课时横幅可能不会弹出。" else ""
             )
         }

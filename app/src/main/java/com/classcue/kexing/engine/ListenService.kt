@@ -60,6 +60,20 @@ class ListenService : Service() {
     @Volatile private var endPrompted = false
     @Volatile private var autoStopped = false
     @Volatile private var sessionRecordingName: String? = null
+    /** Course to start listening to as soon as the current lesson is saved. */
+    @Volatile private var nextCourse: String? = null
+    /** Event of an alert raised before its sentence ended; the whole sentence is added to it. */
+    @Volatile private var earlyEventId = 0L
+    private val recognizerLabel = AtomicReference("")
+    private val inputRouteLabel = AtomicReference("手机麦克风")
+    /** Position in the recording, kept across a restart of the recognizer. */
+    private var recordingClock = UtteranceClock()
+    @Volatile private var recognizerDown = false
+    private var recognizerFailures = 0
+    private var lastRecognizerFailureAt = 0L
+    /** Guards [transcriber] and [recognizerRestart] between a restart and the end of the lesson. */
+    private val transcriberLock = Any()
+    private var recognizerRestart: Job? = null
     private val sessionTranscripts = AtomicInteger(0)
     private val sessionAlerts = AtomicInteger(0)
     private val answeredEvents: MutableSet<Long> = ConcurrentHashMap.newKeySet()
@@ -84,6 +98,12 @@ class ListenService : Service() {
             }
             ACTION_KEEP_LISTENING -> {
                 keepListening()
+                stopIfIdle()
+                START_NOT_STICKY
+            }
+            ACTION_SWITCH_COURSE -> {
+                switchCourse(intent.getStringExtra(EXTRA_COURSE_NAME).orEmpty().trim())
+                stopIfIdle()
                 START_NOT_STICKY
             }
             ACTION_START -> {
@@ -94,13 +114,19 @@ class ListenService : Service() {
                 START_NOT_STICKY
             }
             else -> {
-                if (!running.get()) stopSelf()
+                stopIfIdle()
                 START_NOT_STICKY
             }
         }
     }
 
-    private fun startSession() {
+    /** A button of a notification that outlived its lesson must not leave an idle service behind. */
+    private fun stopIfIdle() {
+        if (!running.get()) stopSelf()
+    }
+
+    /** @param alreadyForeground true when this lesson follows another one without a break. */
+    private fun startSession(alreadyForeground: Boolean = false) {
         if (!running.compareAndSet(false, true)) return
         cueEngine.reset()
         lastLevelUpdateAt = 0L
@@ -111,7 +137,11 @@ class ListenService : Service() {
             stopSelf()
             return
         }
-        startForeground(NOTIFICATION_LISTENING, listeningNotification("正在启动录音和识别…"))
+        if (alreadyForeground) {
+            updateListeningNotification("正在启动录音和识别…")
+        } else {
+            startForeground(NOTIFICATION_LISTENING, listeningNotification("正在启动录音和识别…"))
+        }
         sessionStartedAt = System.currentTimeMillis()
         sessionCourseName = ClassCueApplication.settingsStore.settings.value.courseName.trim()
         endPlan = LessonEndPlanner.initial(
@@ -135,70 +165,13 @@ class ListenService : Service() {
         }
         acquireWakeLock()
 
+        recognizerDown = false
+        recognizerFailures = 0
+        earlyEventId = 0L
+        inputRouteLabel.set("手机麦克风")
+        recordingClock = UtteranceClock()
         val startSettings = ClassCueApplication.settingsStore.settings.value
-        val modelSize = startSettings.transcriptionModelSize
-        val recognizerLabel = AtomicReference(when (modelSize) {
-            TranscriptionModelSize.SMALL -> "小档 · 离线快速"
-            TranscriptionModelSize.MEDIUM -> "中档 · Zipformer 流式"
-            TranscriptionModelSize.LARGE -> "大档 · Zipformer 两遍识别"
-        })
-        val inputRouteLabel = AtomicReference("手机麦克风")
-        val onStatus: (String) -> Unit = { message ->
-            if (running.get() && !stopping.get()) {
-                ClassCueRuntime.update { it.copy(statusText = "$message · 原始录音已开启") }
-                updateListeningNotification("录音中 · $message")
-            }
-        }
-        val onReady: () -> Unit = {
-            if (running.get() && !stopping.get()) {
-                ClassCueRuntime.update {
-                    it.copy(
-                        phase = SessionPhase.LISTENING,
-                        statusText = "正在听课 · 离线转写已就绪",
-                        recognizerMode = "${recognizerLabel.get()} · ${inputRouteLabel.get()}"
-                    )
-                }
-                updateListeningNotification("正在听课、录音并离线转写")
-            }
-        }
-        val onError: (String) -> Unit = { message ->
-            if (running.get() && !stopping.get()) {
-                ClassCueRuntime.update {
-                    it.copy(
-                        phase = SessionPhase.ERROR,
-                        statusText = "离线转写异常：$message；原始录音仍在继续"
-                    )
-                }
-                updateListeningNotification("录音中 · 离线转写需要恢复")
-            }
-        }
-        transcriber = when (modelSize) {
-            TranscriptionModelSize.SMALL -> OfflineTranscriber(
-                context = applicationContext,
-                onStatus = onStatus,
-                onReady = onReady,
-                onPartial = { text -> if (running.get()) processTranscript(text, isFinal = false) },
-                onFinal = { text, startMs -> if (running.get()) processTranscript(text, isFinal = true, audioOffsetMs = startMs) },
-                onError = onError
-            )
-            TranscriptionModelSize.MEDIUM, TranscriptionModelSize.LARGE -> SherpaTranscriber(
-                context = applicationContext,
-                secondPass = modelSize == TranscriptionModelSize.LARGE,
-                nameHotwords = startSettings.takeIf { it.nameHotwordsEnabled }
-                    ?.let { listOf(it.displayName) + it.aliases }
-                    .orEmpty(),
-                numThreads = if (startSettings.powerSavingRecognition) 2 else 4,
-                onStatus = onStatus,
-                onReady = onReady,
-                onPartial = { text -> if (running.get()) processTranscript(text, isFinal = false) },
-                onFinal = { text, startMs -> if (running.get()) processTranscript(text, isFinal = true, audioOffsetMs = startMs) },
-                onFallback = {
-                    recognizerLabel.set("小档 · 自动兼容")
-                    ClassCueRuntime.update { it.copy(recognizerMode = "小档 · 自动兼容 · ${inputRouteLabel.get()}") }
-                },
-                onError = onError
-            )
-        }.also { it.start() }
+        transcriber = createTranscriber(startSettings, startSettings.transcriptionModelSize).also { it.start() }
 
         recordingEngine = PcmRecordingEngine(
             context = applicationContext,
@@ -278,6 +251,133 @@ class ListenService : Service() {
         }
     }
 
+    private fun createTranscriber(settings: AppSettings, modelSize: TranscriptionModelSize): TranscriberEngine {
+        recognizerLabel.set(when (modelSize) {
+            TranscriptionModelSize.SMALL -> "小档 · 离线快速"
+            TranscriptionModelSize.MEDIUM -> "中档 · Zipformer 流式"
+            TranscriptionModelSize.LARGE -> "大档 · Zipformer 两遍识别"
+        })
+        val onStatus: (String) -> Unit = { message ->
+            if (running.get() && !stopping.get()) {
+                ClassCueRuntime.update { it.copy(statusText = "$message · 原始录音已开启") }
+                updateListeningNotification("录音中 · $message")
+            }
+        }
+        val onReady: () -> Unit = {
+            if (running.get() && !stopping.get()) {
+                recognizerDown = false
+                getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_RECOGNIZER)
+                ClassCueRuntime.update {
+                    it.copy(
+                        phase = SessionPhase.LISTENING,
+                        statusText = "正在听课 · 离线转写已就绪",
+                        recognizerMode = "${recognizerLabel.get()} · ${inputRouteLabel.get()}"
+                    )
+                }
+                updateListeningNotification("正在听课、录音并离线转写")
+            }
+        }
+        val onPartial: (String) -> Unit = { text -> if (running.get()) processTranscript(text, isFinal = false) }
+        val onFinal: (String, Long?) -> Unit = { text, startMs ->
+            if (running.get()) processTranscript(text, isFinal = true, audioOffsetMs = startMs)
+        }
+        return when (modelSize) {
+            TranscriptionModelSize.SMALL -> OfflineTranscriber(
+                context = applicationContext,
+                onStatus = onStatus,
+                onReady = onReady,
+                onPartial = onPartial,
+                onFinal = onFinal,
+                onError = ::onRecognizerFailed,
+                offerClock = recordingClock
+            )
+            TranscriptionModelSize.MEDIUM, TranscriptionModelSize.LARGE -> SherpaTranscriber(
+                context = applicationContext,
+                secondPass = modelSize == TranscriptionModelSize.LARGE,
+                nameHotwords = settings.takeIf { it.nameHotwordsEnabled }
+                    ?.let { listOf(it.displayName) + it.aliases }
+                    .orEmpty(),
+                numThreads = if (settings.powerSavingRecognition) 2 else 4,
+                onStatus = onStatus,
+                onReady = onReady,
+                onPartial = onPartial,
+                onFinal = onFinal,
+                onFallback = {
+                    recognizerLabel.set("小档 · 自动兼容")
+                    ClassCueRuntime.update { it.copy(recognizerMode = "小档 · 自动兼容 · ${inputRouteLabel.get()}") }
+                },
+                onError = ::onRecognizerFailed,
+                offerClock = recordingClock
+            )
+        }
+    }
+
+    /**
+     * The recognizer died. Without it nothing in the rest of the lesson can raise an alert, so it is
+     * started once more, and if that fails too the student is told as loudly as for a dead
+     * microphone. The recording is not affected.
+     */
+    private fun onRecognizerFailed(message: String) {
+        if (!running.get() || stopping.get()) return
+        recognizerDown = true
+        val now = System.currentTimeMillis()
+        if (now - lastRecognizerFailureAt > RECOGNIZER_STABLE_MS) recognizerFailures = 0
+        lastRecognizerFailureAt = now
+        recognizerFailures++
+        if (recognizerFailures <= MAX_RECOGNIZER_RESTARTS) {
+            ClassCueRuntime.update { it.copy(phase = SessionPhase.ERROR, statusText = "识别出错，正在重新启动；录音仍在继续") }
+            updateListeningNotification("识别出错 · 正在重新启动")
+            recognizerRestart = scope.launch {
+                delay(RECOGNIZER_RESTART_DELAY_MS)
+                synchronized(transcriberLock) {
+                    // Cancelled under the same lock when the lesson ends.
+                    if (!isActive) return@launch
+                    // The bundled model is the last resort of every setting, so it is the one to restart.
+                    transcriber = createTranscriber(
+                        ClassCueApplication.settingsStore.settings.value, TranscriptionModelSize.SMALL
+                    ).also { it.start() }
+                }
+            }
+            return
+        }
+        ClassCueRuntime.update { it.copy(phase = SessionPhase.ERROR, statusText = "识别已停止，现在不会提醒你；录音仍在继续") }
+        updateListeningNotification("识别已停止 · 不会再有提醒")
+        notifyProblem(
+            NOTIFICATION_RECOGNIZER,
+            title = "识别已停止，现在不会提醒你",
+            detail = "自动重启没有成功（$message）。录音仍在继续。请结束本节课后重新开始；反复出现时，在设置里换成小档模型。"
+        )
+    }
+
+    /** A fault that silences alerts: a high-priority banner and the strongest vibration. */
+    private fun notifyProblem(id: Int, title: String, detail: String) {
+        val settings = ClassCueApplication.settingsStore.settings.value
+        val notification = NotificationCompat.Builder(
+            this,
+            ClassCueApplication.alertChannelId(settings.phoneVibrationEnabled)
+        )
+            .setSmallIcon(R.drawable.ic_stat_alert)
+            .setContentTitle(title)
+            .setContentText(detail)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(detail))
+            .setContentIntent(openAppIntent(id))
+            .setCategory(NotificationCompat.CATEGORY_ERROR)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setOnlyAlertOnce(true)
+            .build()
+        getSystemService(NotificationManager::class.java).notify(id, notification)
+        if (settings.phoneVibrationEnabled) {
+            AlertVibration.vibrate(this, RiskLevel.HIGH, settings.vibrationStrength)
+        }
+    }
+
+    /** Saves this lesson and starts listening to [course], staying in the foreground all the while. */
+    private fun switchCourse(course: String) {
+        if (course.isEmpty() || !running.get() || stopping.get()) return
+        nextCourse = course
+        requestStop()
+    }
+
     /**
      * Ends the lesson without blocking the main thread. Closing waits for the recorder to
      * finalize the WAV and for the recognizer to drain queued audio and emit the last sentence,
@@ -321,8 +421,12 @@ class ListenService : Service() {
     private fun releaseCapture() {
         runCatching { recordingEngine?.stop() }
         // Drains the recognizer queue; final sentences are still saved while `running` is true.
-        runCatching { transcriber?.stop() }
-        transcriber = null
+        val engine = synchronized(transcriberLock) {
+            recognizerRestart?.cancel()
+            recognizerRestart = null
+            transcriber.also { transcriber = null }
+        }
+        runCatching { engine?.stop() }
         recordingEngine = null
     }
 
@@ -331,7 +435,10 @@ class ListenService : Service() {
         stopping.set(false)
         captureHealthJob?.cancel()
         captureHealthJob = null
-        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_CAPTURE_PROBLEM)
+        getSystemService(NotificationManager::class.java).run {
+            cancel(NOTIFICATION_CAPTURE_PROBLEM)
+            cancel(NOTIFICATION_RECOGNIZER)
+        }
         releaseWakeLock()
         SessionWatchdog.stop(this)
         SessionRecovery.markStopped(this)
@@ -340,6 +447,15 @@ class ListenService : Service() {
             RecordingCompressionJob.schedule(this)
         }
         if (wasRunning && sessionStartedAt > 0L) postLessonSummary()
+        val switchTo = nextCourse
+        nextCourse = null
+        if (wasRunning && switchTo != null) {
+            // The service stays in the foreground, so the microphone remains available even though
+            // the app may be in the background by now. The next lesson takes over the state.
+            ClassCueApplication.settingsStore.update { it.copy(courseName = switchTo) }
+            mainExecutor.execute { startSession(alreadyForeground = true) }
+            return
+        }
         if (wasRunning) {
             ClassCueRuntime.update {
                 it.copy(
@@ -426,6 +542,7 @@ class ListenService : Service() {
         if (!running.get() || stopping.get()) return
         endPlan = LessonEndPlanner.afterKeepListening(
             System.currentTimeMillis(),
+            ClassCueApplication.scheduleStore.timetable.value,
             ClassCueApplication.settingsStore.settings.value.autoStopAfterClass
         )
         endPrompted = false
@@ -441,8 +558,15 @@ class ListenService : Service() {
         } else {
             "本节课已持续 ${formatElapsed(System.currentTimeMillis() - sessionStartedAt)}。"
         }
-        val auto = plan.autoStopAt?.let { "不处理的话，${clock.format(java.util.Date(it))} 会自动结束并保存。" }.orEmpty()
-        notifyLessonEndText(title, reason + auto, withActions = true)
+        val next = plan.next
+        val following = next?.let {
+            "下一节《${it.courseName}》${clock.format(java.util.Date(it.startsAt))} 开始，点“切换”会保存这节课并接着听下一节。"
+        }.orEmpty()
+        val auto = plan.autoStopAt?.let {
+            val until = clock.format(java.util.Date(it))
+            if (next != null) "不处理的话会一直听到 $until，记录仍归在《$course》下。" else "不处理的话，$until 会自动结束并保存。"
+        }.orEmpty()
+        notifyLessonEndText(title, reason + following + auto, next?.courseName)
     }
 
     private fun formatElapsed(ms: Long): String {
@@ -450,7 +574,7 @@ class ListenService : Service() {
         return if (minutes >= 60L) "${minutes / 60L} 小时 ${minutes % 60L} 分钟" else "$minutes 分钟"
     }
 
-    private fun notifyLessonEndText(title: String, detail: String, withActions: Boolean) {
+    private fun notifyLessonEndText(title: String, detail: String, nextCourse: String?) {
         val settings = ClassCueApplication.settingsStore.settings.value
         val builder = NotificationCompat.Builder(
             this,
@@ -465,12 +589,18 @@ class ListenService : Service() {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setOnlyAlertOnce(true)
             .setAutoCancel(true)
-        if (withActions) {
-            builder.addAction(0, "结束并保存", serviceIntent(ACTION_STOP, 701))
-            builder.addAction(0, "继续听课", serviceIntent(ACTION_KEEP_LISTENING, 702))
-        }
+        if (nextCourse != null) builder.addAction(0, "切换到下一节", switchCourseIntent(nextCourse))
+        builder.addAction(0, "结束并保存", serviceIntent(ACTION_STOP, 701))
+        builder.addAction(0, "继续听课", serviceIntent(ACTION_KEEP_LISTENING, 702))
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_LESSON_END, builder.build())
     }
+
+    private fun switchCourseIntent(course: String): PendingIntent = PendingIntent.getService(
+        this,
+        703,
+        Intent(this, ListenService::class.java).setAction(ACTION_SWITCH_COURSE).putExtra(EXTRA_COURSE_NAME, course),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
 
     private fun serviceIntent(action: String, requestCode: Int): PendingIntent = PendingIntent.getService(
         this,
@@ -536,8 +666,9 @@ class ListenService : Service() {
         val manager = getSystemService(NotificationManager::class.java)
         if (change.problem == CaptureHealthMonitor.Problem.NONE) {
             manager.cancel(NOTIFICATION_CAPTURE_PROBLEM)
-            ClassCueRuntime.update { it.copy(statusText = "麦克风已恢复 · 正在听课") }
-            updateListeningNotification("麦克风已恢复 · 正在听课")
+            val status = if (recognizerDown) "麦克风已恢复 · 识别已停止" else "麦克风已恢复 · 正在听课"
+            ClassCueRuntime.update { it.copy(statusText = status) }
+            updateListeningNotification(status)
             return
         }
         val seconds = (change.sinceMs / 1_000L).coerceAtLeast(1L)
@@ -553,24 +684,7 @@ class ListenService : Service() {
                     "已 $seconds 秒没有收到任何录音数据。建议结束本节课后重新开始。"
             CaptureHealthMonitor.Problem.NONE -> return
         }
-        val settings = ClassCueApplication.settingsStore.settings.value
-        val notification = NotificationCompat.Builder(
-            this,
-            ClassCueApplication.alertChannelId(settings.phoneVibrationEnabled)
-        )
-            .setSmallIcon(R.drawable.ic_stat_alert)
-            .setContentTitle(title)
-            .setContentText(detail)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(detail))
-            .setContentIntent(openAppIntent(NOTIFICATION_CAPTURE_PROBLEM))
-            .setCategory(NotificationCompat.CATEGORY_ERROR)
-            .setPriority(NotificationCompat.PRIORITY_MAX)
-            .setOnlyAlertOnce(true)
-            .build()
-        manager.notify(NOTIFICATION_CAPTURE_PROBLEM, notification)
-        if (settings.phoneVibrationEnabled) {
-            AlertVibration.vibrate(this, RiskLevel.HIGH, settings.vibrationStrength)
-        }
+        notifyProblem(NOTIFICATION_CAPTURE_PROBLEM, title, detail)
         ClassCueRuntime.update { it.copy(statusText = "$title · $detail") }
         updateListeningNotification(title)
     }
@@ -597,8 +711,10 @@ class ListenService : Service() {
         }
         if (!stopping.get()) {
             val decision = cueEngine.onFinal(text, now, CueEngine.Settings.from(settings))
-            ClassCueRuntime.update { it.copy(lastCue = decision.result.takeIf { cue -> cue.shouldAlert() }) }
+            val shown = decision.revision?.result ?: decision.result.takeIf { cue -> cue.shouldAlert() }
+            ClassCueRuntime.update { it.copy(lastCue = shown) }
             decision.alert?.let { deliverAlert(it, now, settings) }
+            decision.revision?.let { reviseAlert(it, settings) }
         }
         // Saved after the alert went out; the single writer keeps the sentences in order.
         val record = TranscriptRecord(
@@ -633,10 +749,32 @@ class ListenService : Service() {
             )
         )
         latestCueEventId = eventId
+        earlyEventId = if (alert.early) eventId else 0L
         sessionAlerts.incrementAndGet()
         notifyCue(eventId, result, alert.contextWindow, answer = null, settings, status = AnswerStatus.NONE)
         WearEngineBridge.sendCue(this, eventId, cueTitle(result), alert.contextWindow, settings)
+        startAutoAi(eventId, alert, settings)
+    }
 
+    /**
+     * The sentence behind an early alert is complete. The student already felt the vibration, so the
+     * saved event and the notification only take over the whole sentence, and the question can go to
+     * the AI now that all of it was heard.
+     */
+    private fun reviseAlert(alert: CueEngine.Alert, settings: AppSettings) {
+        val eventId = earlyEventId
+        earlyEventId = 0L
+        if (eventId == 0L) return
+        val result = alert.result
+        ClassCueApplication.historyStore.reviseEvent(eventId, result, alert.contextWindow)
+        if (latestCueEventId == eventId) {
+            notifyCue(eventId, result, alert.contextWindow, answer = null, settings, onlyAlertOnce = true, status = AnswerStatus.NONE)
+        }
+        startAutoAi(eventId, alert, settings)
+    }
+
+    private fun startAutoAi(eventId: Long, alert: CueEngine.Alert, settings: AppSettings) {
+        val result = alert.result
         when (val autoAi = alert.autoAi) {
             is CueEngine.AutoAi.Send ->
                 requestAiAnswers(eventId, result, alert.contextWindow, autoAi.context, settings)
@@ -823,7 +961,7 @@ class ListenService : Service() {
             .setContentTitle(cueTitle(result))
             .setContentText(if (answer.isNullOrBlank()) transcript else "AI 回答已生成，点此查看")
             .setStyle(NotificationCompat.BigTextStyle().bigText(content))
-            .setContentIntent(openAppIntent(eventId.toInt()))
+            .setContentIntent(openAlertIntent(eventId))
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             // Shown on a lock screen that hides private content: the student still sees that
@@ -852,12 +990,7 @@ class ListenService : Service() {
         if (running.get()) updateListeningNotification(status.listeningText)
     }
 
-    private fun cueTitle(result: CueResult): String = when (result.type) {
-        CueType.ROLL_CALL -> "可能正在点名"
-        CueType.DIRECT_QUESTION -> "老师可能在问你"
-        CueType.GENERAL_QUESTION -> "老师提出了问题"
-        CueType.NONE -> "课堂提醒"
-    }
+    private fun cueTitle(result: CueResult): String = CueTitles.of(result.type, result.reason)
 
     private fun listeningNotification(status: String): Notification {
         val stopIntent = PendingIntent.getService(
@@ -905,6 +1038,20 @@ class ListenService : Service() {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
 
+    /** Opens the alert itself, wherever the student last was in the app. */
+    private fun openAlertIntent(eventId: Long): PendingIntent = PendingIntent.getActivity(
+        this,
+        eventId.toInt(),
+        Intent(this, MainActivity::class.java).apply {
+            // Extras do not tell PendingIntents apart; the action keeps an event ID from colliding
+            // with the request codes of the other notifications.
+            action = ACTION_OPEN_ALERT
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_OPEN_ALERT, eventId)
+        },
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+
     private fun retryAiIntent(eventId: Long): PendingIntent = PendingIntent.getService(
         this,
         (eventId xor (eventId ushr 32)).toInt(),
@@ -921,7 +1068,7 @@ class ListenService : Service() {
         val type = intent.getStringExtra(EXTRA_TEST_TYPE)
             ?.let { name -> CueType.entries.firstOrNull { it.name == name } }
             ?: CueType.DIRECT_QUESTION
-        val result = CueResult(type, RiskLevel.HIGH, 0.96, "提醒测试")
+        val result = CueResult(type, RiskLevel.HIGH, 0.96, intent.getStringExtra(EXTRA_TEST_REASON) ?: "提醒测试")
         val eventId = System.currentTimeMillis()
         val question = intent.getStringExtra(EXTRA_TEST_TEXT)?.let { "自检：$it" }
             ?: "提醒测试：老师可能正在叫你回答问题"
@@ -959,11 +1106,18 @@ class ListenService : Service() {
         const val ACTION_TEST_ALERT = "com.classcue.kexing.TEST_ALERT"
         const val EXTRA_TEST_TEXT = "test_text"
         const val EXTRA_TEST_TYPE = "test_type"
+        const val EXTRA_TEST_REASON = "test_reason"
         const val ACTION_RETRY_AI = "com.classcue.kexing.RETRY_AI"
         const val ACTION_KEEP_LISTENING = "com.classcue.kexing.KEEP_LISTENING"
+        /** Saves the running lesson and starts the one in [EXTRA_COURSE_NAME]. */
+        const val ACTION_SWITCH_COURSE = "com.classcue.kexing.SWITCH_COURSE"
+        const val EXTRA_COURSE_NAME = "course_name"
         const val EXTRA_EVENT_ID = "event_id"
         /** Recording file name of the lesson to open, set by the lesson summary notification. */
         const val EXTRA_OPEN_RECORDING = "open_recording"
+        /** Event ID of the alert to show, set by the alert notification. */
+        const val EXTRA_OPEN_ALERT = "open_alert"
+        private const val ACTION_OPEN_ALERT = "com.classcue.kexing.OPEN_ALERT"
         const val EXTRA_QUESTION = "question"
         const val EXTRA_PROFILE_IDS = "profile_ids"
         private const val NOTIFICATION_LISTENING = 2001
@@ -973,6 +1127,11 @@ class ListenService : Service() {
         private const val NOTIFICATION_STORAGE = 2300
         private const val NOTIFICATION_LESSON_END = 2400
         private const val NOTIFICATION_SUMMARY = 2500
+        private const val NOTIFICATION_RECOGNIZER = 2600
+        private const val MAX_RECOGNIZER_RESTARTS = 1
+        private const val RECOGNIZER_RESTART_DELAY_MS = 2_000L
+        /** After running this long the recognizer earns another restart. */
+        private const val RECOGNIZER_STABLE_MS = 5L * 60_000L
         /** Free space is checked every 30 s (15 capture checks). */
         private const val STORAGE_CHECK_EVERY = 15
         private const val WAKE_LOCK_TIMEOUT_MS = 8L * 60L * 60L * 1_000L

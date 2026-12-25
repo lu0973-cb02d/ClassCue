@@ -73,6 +73,7 @@ class MainActivity : ComponentActivity() {
     private val readinessIssues = mutableStateOf<List<StartReadiness.Issue>?>(null)
     /** Set when the lesson summary notification is tapped; the root opens that lesson. */
     private val openLessonRequest = mutableStateOf<String?>(null)
+    private val openAlertRequest = mutableStateOf<Long?>(null)
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -184,6 +185,9 @@ class MainActivity : ComponentActivity() {
                     onRequestPermissions = { requestMissingPermissions() },
                     openLessonRequest = openLessonRequest.value,
                     onConsumeOpenLessonRequest = { openLessonRequest.value = null },
+                    openAlertRequest = openAlertRequest.value,
+                    onConsumeOpenAlertRequest = { openAlertRequest.value = null },
+                    onSwitchCourse = { course -> switchCourse(course) },
                     onEventFeedback = { id, value ->
                         lifecycleScope.launch(Dispatchers.IO) { ClassCueApplication.historyStore.setFeedback(id, value) }
                     },
@@ -232,6 +236,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleReminderIntent(intent: Intent?) {
+        intent?.getLongExtra(ListenService.EXTRA_OPEN_ALERT, 0L)?.takeIf { it != 0L }?.let { eventId ->
+            openAlertRequest.value = eventId
+            intent.removeExtra(ListenService.EXTRA_OPEN_ALERT)
+        }
         intent?.getStringExtra(ListenService.EXTRA_OPEN_RECORDING)?.let { recording ->
             openLessonRequest.value = recording
             intent.removeExtra(ListenService.EXTRA_OPEN_RECORDING)
@@ -355,6 +363,14 @@ class MainActivity : ComponentActivity() {
     private fun startListeningNow() {
         startForegroundService(
             Intent(this, ListenService::class.java).setAction(ListenService.ACTION_START)
+        )
+    }
+
+    private fun switchCourse(course: String) {
+        startService(
+            Intent(this, ListenService::class.java)
+                .setAction(ListenService.ACTION_SWITCH_COURSE)
+                .putExtra(ListenService.EXTRA_COURSE_NAME, course)
         )
     }
 

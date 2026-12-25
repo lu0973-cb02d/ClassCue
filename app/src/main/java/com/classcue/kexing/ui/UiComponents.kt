@@ -41,7 +41,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.classcue.kexing.engine.AudioInputStrategy
-import com.classcue.kexing.engine.CueType
 import com.classcue.kexing.engine.RiskLevel
 import com.classcue.kexing.model.DetectionMode
 import java.text.SimpleDateFormat
@@ -276,13 +275,6 @@ internal fun riskTone(risk: RiskLevel): Tone = when (risk) {
     RiskLevel.HIGH -> Tone.DANGER
     RiskLevel.MEDIUM -> Tone.WARNING
     RiskLevel.LOW -> Tone.INFO
-}
-
-internal fun cueTitle(type: CueType): String = when (type) {
-    CueType.ROLL_CALL -> "可能正在点名"
-    CueType.DIRECT_QUESTION -> "老师可能在问你"
-    CueType.GENERAL_QUESTION -> "老师提出了问题"
-    CueType.NONE -> "课堂记录"
 }
 
 internal fun detectionModeLabel(mode: DetectionMode): String = when (mode) {

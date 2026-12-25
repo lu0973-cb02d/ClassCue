@@ -2,6 +2,8 @@
 
 package com.classcue.kexing.ui
 
+import androidx.compose.foundation.lazy.rememberLazyListState
+import com.classcue.kexing.engine.CueTitles
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.AlertDialog
@@ -89,7 +91,12 @@ internal fun ListenScreen(
     confirmRequest: String? = null,
     onConsumeConfirmRequest: () -> Unit = {},
     onRequestPermissions: () -> Unit = {},
-    onEventFeedback: (HistoryEvent, CueFeedback) -> Unit = { _, _ -> }
+    onEventFeedback: (HistoryEvent, CueFeedback) -> Unit = { _, _ -> },
+    /** Saves the running lesson and starts listening to another course. */
+    onSwitchCourse: (String) -> Unit = {},
+    /** An alert was opened from its notification: bring its card to the top. */
+    showAlert: Boolean = false,
+    onAlertShown: () -> Unit = {}
 ) {
     val isStopping = session.phase == SessionPhase.STOPPING
     val isActive = session.phase in setOf(
@@ -108,9 +115,15 @@ internal fun ListenScreen(
     val suggestion = remember(timetable, clock) { TimetableResolver.suggestion(timetable, clock) }
     var confirming by remember { mutableStateOf<String?>(null) }
     var confirmingStop by remember { mutableStateOf(false) }
+    var switchingTo by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(confirmRequest, isActive) {
         if (confirmRequest != null) {
-            if (!isActive) confirming = confirmRequest
+            when {
+                !isActive -> confirming = confirmRequest
+                // The reminder of the next class while this one is still running.
+                confirmRequest.isNotBlank() && confirmRequest.trim() != settings.courseName.trim() ->
+                    switchingTo = confirmRequest.trim()
+            }
             onConsumeConfirmRequest()
         }
     }
@@ -149,6 +162,19 @@ internal fun ListenScreen(
             dismissButton = { TextButton(onClick = { confirmingStop = false }) { Text("继续听课") } }
         )
     }
+    switchingTo?.let { course ->
+        AlertDialog(
+            onDismissRequest = { switchingTo = null },
+            title = { Text("切换到《$course》？") },
+            text = {
+                Text("正在听《${settings.courseName.trim().ifEmpty { "未命名课程" }}》。切换会先保存这节课，再接着听《$course》，之后的录音、文字和提醒都归到新课程下。")
+            },
+            confirmButton = {
+                Button(enabled = !isStopping, onClick = { switchingTo = null; onSwitchCourse(course) }) { Text("保存并切换") }
+            },
+            dismissButton = { TextButton(onClick = { switchingTo = null }) { Text("继续听这节") } }
+        )
+    }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(isActive) {
         while (isActive) {
@@ -158,24 +184,23 @@ internal fun ListenScreen(
     }
     // Only alerts from this lesson belong on the in-class layout.
     val lessonEvent = latestEvent?.takeIf { event -> session.startedAt?.let { event.createdAt >= it } == true }
+    val listState = rememberLazyListState()
+    LaunchedEffect(showAlert, isActive, lessonEvent?.id) {
+        // Outside a lesson the page has no alert card; during one it may still be on its way here.
+        if (showAlert && (!isActive || lessonEvent != null)) {
+            if (isActive) listState.scrollToItem(ALERT_CARD_INDEX)
+            onAlertShown()
+        }
+    }
     LazyColumn(
         modifier = modifier.fillMaxSize(),
+        state = listState,
         contentPadding = PaddingValues(Spacing.screen, Spacing.sm, Spacing.screen, 28.dp),
         verticalArrangement = Arrangement.spacedBy(Spacing.md)
     ) {
         if (isActive) {
             item { LessonHeader(settings.courseName) }
             item { StatusCard(session, now) }
-            session.lastCue?.let { cue ->
-                item {
-                    NoticeCard(
-                        icon = Icons.Rounded.AddAlert,
-                        title = cueTitle(cue.type),
-                        body = "${cue.reason} · 置信度 ${(cue.confidence * 100).roundToInt()}%",
-                        tone = riskTone(cue.risk)
-                    )
-                }
-            }
             lessonEvent?.let { event ->
                 item {
                     EventCard(
@@ -183,6 +208,16 @@ internal fun ListenScreen(
                         canRetry = settings.aiEnabled,
                         onRetry = { onRetryEvent(event) },
                         onFeedback = { onEventFeedback(event, it) }
+                    )
+                }
+            }
+            session.lastCue?.let { cue ->
+                item {
+                    NoticeCard(
+                        icon = Icons.Rounded.AddAlert,
+                        title = CueTitles.of(cue.type, cue.reason),
+                        body = "${cue.reason} · 置信度 ${(cue.confidence * 100).roundToInt()}%",
+                        tone = riskTone(cue.risk)
                     )
                 }
             }
@@ -476,3 +511,6 @@ internal fun InterruptedSessionCard(session: InterruptedSession, onDismiss: () -
         onAction = onDismiss
     )
 }
+
+/** Position of the alert card in the in-class layout: after the lesson line and the status card. */
+private const val ALERT_CARD_INDEX = 2

@@ -6,6 +6,7 @@ import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import androidx.core.database.sqlite.transaction
+import com.classcue.kexing.engine.CueResult
 import com.classcue.kexing.engine.CueType
 import com.classcue.kexing.engine.RiskLevel
 import com.classcue.kexing.model.ArchiveAssembler
@@ -232,6 +233,29 @@ class HistoryStore(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, 
             "events", ContentValues().apply { put("answer", answer) }, "id = ?", arrayOf(id.toString())
         )
         _events.value = _events.value.map { if (it.id == id) it.copy(answer = answer) else it }
+    }
+
+    /** Replaces what an alert says, once the sentence that raised it is complete. */
+    @Synchronized
+    fun reviseEvent(id: Long, result: CueResult, transcript: String) {
+        writableDatabase.update(
+            "events",
+            ContentValues().apply {
+                put("type", result.type.name)
+                put("risk", result.risk.name)
+                put("transcript", transcript)
+                put("confidence", result.confidence)
+                put("reason", result.reason)
+            },
+            "id = ?",
+            arrayOf(id.toString())
+        )
+        _events.value = _events.value.map {
+            if (it.id != id) it else it.copy(
+                type = result.type, risk = result.risk, transcript = transcript,
+                confidence = result.confidence, reason = result.reason
+            )
+        }
     }
 
     @Synchronized

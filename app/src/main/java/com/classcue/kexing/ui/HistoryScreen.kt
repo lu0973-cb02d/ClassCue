@@ -48,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.classcue.kexing.engine.CueTitles
 import com.classcue.kexing.model.CueFeedback
 import com.classcue.kexing.model.HistoryEvent
 import com.classcue.kexing.model.LessonSummary
@@ -398,7 +399,7 @@ internal fun EventCard(
     Card(shape = MaterialTheme.shapes.medium) {
         Column(Modifier.padding(16.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(cueTitle(event.type), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text(CueTitles.of(event.type, event.reason), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 Text(formatDate(event.createdAt), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (showCourse) {

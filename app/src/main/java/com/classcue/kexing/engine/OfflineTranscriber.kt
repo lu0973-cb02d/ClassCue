@@ -20,7 +20,9 @@ class OfflineTranscriber(
     private val onPartial: (String) -> Unit,
     /** A finished sentence and where it starts in the recording (ms), when known. */
     private val onFinal: (String, Long?) -> Unit,
-    private val onError: (String) -> Unit
+    private val onError: (String) -> Unit,
+    /** Shared by the recognizers of one lesson, so a restarted one keeps the recording position. */
+    private val offerClock: UtteranceClock = UtteranceClock()
 ) : TranscriberEngine {
     companion object {
         private const val ASSET_MODEL = "vosk-model-small-cn-0.22"
@@ -33,7 +35,6 @@ class OfflineTranscriber(
     private val running = AtomicBoolean(false)
     private val queue = ArrayBlockingQueue<AudioChunk>(QUEUE_CAPACITY)
     private var worker: Thread? = null
-    private val offerClock = UtteranceClock()
     private val sentenceClock = UtteranceClock()
     @Volatile private var droppedChunks = 0
     @Volatile private var lastBackpressureNoticeAt = 0L
