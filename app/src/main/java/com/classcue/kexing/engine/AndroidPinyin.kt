@@ -1,10 +1,13 @@
 package com.classcue.kexing.engine
 
+import android.icu.text.BreakIterator
 import android.icu.text.Transliterator
+import java.util.Locale
 
 /**
- * Pinyin from the ICU transliteration data that ships with Android. If a device build lacks the
- * Han-Latin rules, sound-alike name matching is simply turned off and exact matching still works.
+ * Pinyin and Chinese word boundaries from the ICU data that ships with Android. If a device build
+ * lacks the Han-Latin rules, sound-alike name matching is simply turned off and exact matching still
+ * works. Without the word list, two-character names need clearer signs of being called.
  */
 object AndroidPinyin {
     @Volatile private var cached: PinyinNameMatcher? = null
@@ -21,9 +24,16 @@ object AndroidPinyin {
                 }.getOrNull()
                 PinyinNameMatcher(
                     charPinyin = { c -> synchronized(plain) { plain.transliterate(c.toString()) } },
-                    surnamePinyin = { name -> names?.let { synchronized(it) { it.transliterate(name) } } }
+                    surnamePinyin = { name -> names?.let { synchronized(it) { it.transliterate(name) } } },
+                    wordBounds = ::wordBounds
                 )
             }.onFailure { unavailable = true }.getOrNull()?.also { cached = it }
         }
+    }
+
+    private fun wordBounds(text: String): List<Int> {
+        val words = BreakIterator.getWordInstance(Locale.CHINESE)
+        words.setText(text)
+        return generateSequence(words.first()) { words.next().takeIf { it != BreakIterator.DONE } }.toList()
     }
 }

@@ -1,7 +1,6 @@
 package com.classcue.kexing.engine
 
 import com.classcue.kexing.model.AppSettings
-import com.ibm.icu.text.Transliterator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -14,12 +13,7 @@ import java.util.Locale
  * purpose, update the bound and say why in the commit message.
  */
 class CueCorpusEvaluationTest {
-    private val plain = Transliterator.getInstance("Han-Latin; Latin-ASCII; Lower")
-    private val names = Transliterator.getInstance("Han-Latin/Names; Latin-ASCII; Lower")
-    private val sounds = PinyinNameMatcher(
-        charPinyin = { plain.transliterate(it.toString()) },
-        surnamePinyin = { names.transliterate(it) }
-    )
+    private val sounds = icuNameMatcher()
 
     private data class Sample(val label: String, val text: String)
 

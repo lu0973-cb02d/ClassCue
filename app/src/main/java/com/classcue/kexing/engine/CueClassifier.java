@@ -7,28 +7,87 @@ import java.util.Locale;
 /**
  * Lightweight, deterministic first-pass classifier. It deliberately requires
  * contextual evidence for one-character aliases to reduce false alarms.
+ *
+ * <p>A sentence is judged twice: as something said to this student (their name occurs), and as
+ * something said to the class. The first reading wins when it passes the sensitivity threshold.</p>
  */
 public final class CueClassifier {
     private CueClassifier() {}
 
+    /** Shown with an alert for a roll call that has started without naming anyone yet. */
+    public static final String REASON_ROLL_CALL_OPENING = "老师开始点名或签到";
+
     /** Optional sound-alike matcher for names that speech recognition spells with other characters. */
     public interface NameSoundMatcher {
-        /** Both arguments are already normalized; returns whether [name] is spoken somewhere in [text]. */
-        boolean soundsLike(String text, String name);
+        /**
+         * Index in [text] from which [name] is spoken, one character per syllable, or -1. Both
+         * arguments are already normalized; the search starts at [from].
+         */
+        int indexOf(String text, String name, int from);
+
+        /**
+         * Whether the characters from [start], which sound like [name], can hardly be anything else,
+         * so that they count like the name itself: 沉思远 for 陈思远, but not 理想 for 李想.
+         */
+        default boolean readsAsName(String text, String name, int start) {
+            return false;
+        }
+
+        default boolean soundsLike(String text, String name) {
+            return indexOf(text, name, 0) >= 0;
+        }
     }
 
-    enum IdentityMatch {
-        NONE(0.0),
-        STUDENT_ID(0.76),
-        EXACT_NAME(0.72),
-        SOUNDS_LIKE_NAME(0.62),
-        ALIAS(0.58),
-        SOUNDS_LIKE_ALIAS(0.50);
+    /** How the student was recognized, with the score for a mention, being addressed, and the bare name. */
+    enum IdentitySource {
+        STUDENT_ID(0.76, 0.84, 0.90),
+        EXACT_NAME(0.72, 0.84, 0.90),
+        /** Other characters with the same sound that mean nothing else: 沉思远 for 陈思远. */
+        SPOKEN_NAME(0.70, 0.82, 0.88),
+        /** The sound of the name is also an ordinary word: 理想 for 李想. */
+        WORDLIKE_NAME(0.62, 0.74, 0.80),
+        ALIAS(0.58, 0.74, 0.80),
+        SPOKEN_ALIAS(0.56, 0.72, 0.78),
+        WORDLIKE_ALIAS(0.50, 0.69, 0.72);
 
-        final double weight;
+        final double mentioned;
+        final double addressed;
+        final double alone;
 
-        IdentityMatch(double weight) {
-            this.weight = weight;
+        IdentitySource(double mentioned, double addressed, double alone) {
+            this.mentioned = mentioned;
+            this.addressed = addressed;
+            this.alone = alone;
+        }
+
+        /** The words may well not mean the student, so only being called counts. */
+        boolean ambiguous() {
+            return this == WORDLIKE_NAME || this == WORDLIKE_ALIAS;
+        }
+    }
+
+    static final class Identity {
+        final IdentitySource source;
+        final NameCall.Kind call;
+        /** False when only the sound matched. */
+        final boolean spelled;
+
+        Identity(IdentitySource source, NameCall.Kind call, boolean spelled) {
+            this.source = source;
+            this.call = call;
+            this.spelled = spelled;
+        }
+
+        double weight() {
+            switch (call) {
+                case ALONE: return source.alone;
+                case ADDRESSED: return source.addressed;
+                default: return source.mentioned;
+            }
+        }
+
+        boolean called() {
+            return call != NameCall.Kind.MENTIONED;
         }
     }
 
@@ -40,38 +99,82 @@ public final class CueClassifier {
         String text = normalize(rawText);
         if (text.isEmpty()) return CueResult.none(0.0, "没有可分析的文字");
 
-        boolean callContext = containsAny(text, ClassroomCueLexicon.CALL_CUES);
-        boolean questionContext = looksLikeQuestion(text);
-        boolean explicitQuestion = hasExplicitQuestionSignal(text);
-        boolean studentDirected = callContext || containsAny(text, ClassroomCueLexicon.AUDIENCE_CUES);
-        boolean customContext = containsAny(text, config.customKeywords);
-        IdentityMatch identity = matchIdentity(text, config, callContext, sounds);
-        boolean personMatch = identity != IdentityMatch.NONE;
+        boolean opening = RollCallPhrases.opensRollCall(text);
+        boolean callContext = opening || containsAny(text, ClassroomCueLexicon.CALL_CUES);
+        boolean customContext = containsCustomKeyword(text, config.customKeywords);
 
-        double score = identity.weight;
+        Identity identity = matchIdentity(text, config, callContext, sounds);
+        CueResult personal = identity == null ? null : personal(text, config, identity, callContext, customContext);
+        if (personal != null && personal.shouldAlert()) return personal;
+        CueResult general = general(text, config, opening, callContext, customContext);
+        return personal != null && !general.shouldAlert() ? personal : general;
+    }
+
+    /** The sentence read as something said to this student. */
+    private static CueResult personal(
+            String text, ClassifierConfig config, Identity identity, boolean callContext, boolean customContext
+    ) {
+        boolean asks = asksSomething(text)
+                || (addressesOne(text) && containsAny(text, ClassroomCueLexicon.TOPIC_NOUNS));
+        // "什么是理想气体" is not a question to 李想. Being called makes the difference.
+        boolean question = asks && (!identity.source.ambiguous() || identity.called() || callContext);
+
+        double score = identity.weight();
         if (callContext) score += 0.32;
-        if (questionContext) score += 0.30;
-        if (customContext) score += 0.12;
-        if (customContext) score = Math.max(score, 0.78);
-        if (personMatch && (callContext || questionContext)) score += 0.08;
-        if (!personMatch && questionContext) {
-            score = Math.max(score, studentDirected ? 0.76 : explicitQuestion ? 0.62 : 0.50);
-        }
-        if (!personMatch && callContext) score = Math.max(score, 0.38);
+        if (question) score += 0.30;
+        if (callContext || question) score += 0.08;
+        if (customContext) score = Math.max(score + 0.12, 0.78);
         score = Math.min(score, 0.99);
 
         CueType type = CueType.NONE;
-        if (config.detectQuestions && personMatch && questionContext) {
+        if (question && config.detectQuestions) {
             type = CueType.DIRECT_QUESTION;
-        } else if (config.detectRollCall && personMatch && (callContext || !questionContext)) {
+        } else if (config.detectRollCall && (callContext || !asks)) {
             type = CueType.ROLL_CALL;
-        } else if (config.detectQuestions && config.detectGeneralQuestions && questionContext) {
-            type = CueType.GENERAL_QUESTION;
-        } else if (customContext) {
-            type = callContext && config.detectRollCall ? CueType.ROLL_CALL : CueType.GENERAL_QUESTION;
         }
+        String reason = type == CueType.DIRECT_QUESTION
+                ? (identity.spelled ? "检测到称呼和提问语气" : "检测到读音相近的称呼和提问语气")
+                : (identity.spelled ? "检测到姓名/学号和点名语境" : "检测到读音相近的姓名和点名语境");
+        return result(type, score, customContext, config.sensitivity, reason, true);
+    }
 
-        double threshold = thresholdFor(config.sensitivity, type);
+    /** The sentence read as something said to the class. */
+    private static CueResult general(
+            String text, ClassifierConfig config, boolean opening, boolean callContext, boolean customContext
+    ) {
+        boolean wantsSomeone = RollCallPhrases.wantsSomeone(text);
+        boolean asks = wantsSomeone || asksSomething(text);
+        boolean studentDirected = wantsSomeone || callContext
+                || containsAny(text, ClassroomCueLexicon.AUDIENCE_CUES);
+
+        double score = 0.0;
+        if (asks) score = studentDirected ? 0.76 : hasExplicitQuestionSignal(text) ? 0.62 : 0.50;
+        if (callContext) score = Math.max(score, 0.38);
+        if (opening) score = Math.max(score, 0.80);
+        if (customContext) score = Math.max(score, 0.78);
+
+        CueType type = CueType.NONE;
+        String reason;
+        if (opening && config.detectRollCall) {
+            type = CueType.ROLL_CALL;
+            reason = REASON_ROLL_CALL_OPENING;
+        } else if (asks && config.detectQuestions && config.detectGeneralQuestions) {
+            type = CueType.GENERAL_QUESTION;
+            reason = customContext ? "命中自定义强提醒词"
+                    : studentDirected ? "检测到面向学生的提问" : "检测到课堂提问语气（最灵敏档）";
+        } else {
+            if (customContext) {
+                type = callContext && config.detectRollCall ? CueType.ROLL_CALL : CueType.GENERAL_QUESTION;
+            }
+            reason = "命中自定义强提醒词";
+        }
+        return result(type, score, customContext, config.sensitivity, reason, false);
+    }
+
+    private static CueResult result(
+            CueType type, double score, boolean customContext, int sensitivity, String reason, boolean personal
+    ) {
+        double threshold = thresholdFor(sensitivity, type);
         // A user-defined strong keyword is an explicit opt-in alert rule. It must
         // not be suppressed when other words in the same utterance make the
         // result look like a roll call (whose sensitivity threshold is higher).
@@ -79,56 +182,90 @@ public final class CueClassifier {
         if (type == CueType.NONE || (!customContext && score < threshold)) {
             return CueResult.none(score, score < threshold ? "低于当前灵敏度阈值" : "当前模式不提醒此事件");
         }
-
         RiskLevel risk = score >= 0.86 ? RiskLevel.HIGH
                 : score >= 0.70 ? RiskLevel.MEDIUM : RiskLevel.LOW;
-        String reason;
-        if (customContext && !personMatch) reason = "命中自定义强提醒词";
-        else if (type == CueType.DIRECT_QUESTION) reason = soundsAlike(identity)
-                ? "检测到读音相近的称呼和提问语气" : "检测到称呼和提问语气";
-        else if (type == CueType.ROLL_CALL) reason = soundsAlike(identity)
-                ? "检测到读音相近的姓名和点名语境" : "检测到姓名/学号和点名语境";
-        else reason = studentDirected ? "检测到面向学生的提问" : "检测到课堂提问语气（最灵敏档）";
-        return new CueResult(type, risk, score, reason);
+        return new CueResult(type, risk, score, reason, personal);
     }
 
     /**
-     * Whether the utterance names the user, with the same rules the classifier uses. A name that
-     * only sounds alike counts when the teacher is calling on someone or asking in the same breath,
-     * so a lecture phrase such as "黎明前" does not arm the follow-up window for "李明".
+     * Whether the utterance names the user, with the same rules the classifier uses. An ordinary
+     * word that sounds like the name counts when it is being called or the teacher is calling on
+     * someone in the same breath, so "黎明前" does not arm the follow-up window for "李明".
      */
     public static boolean mentionsIdentity(String rawText, ClassifierConfig config, NameSoundMatcher sounds) {
         String text = normalize(rawText);
         if (text.isEmpty()) return false;
-        boolean callContext = containsAny(text, ClassroomCueLexicon.CALL_CUES);
-        IdentityMatch identity = matchIdentity(text, config, callContext, sounds);
-        if (identity == IdentityMatch.NONE) return false;
-        if (soundsAlike(identity)) return callContext || hasExplicitQuestionSignal(text);
-        return true;
+        boolean callContext = RollCallPhrases.opensRollCall(text) || containsAny(text, ClassroomCueLexicon.CALL_CUES);
+        Identity identity = matchIdentity(text, config, callContext, sounds);
+        if (identity == null) return false;
+        return !identity.source.ambiguous() || identity.called() || callContext;
     }
 
-    static IdentityMatch matchIdentity(
+    /** The strongest way this sentence names the student, or null. */
+    static Identity matchIdentity(
             String text,
             ClassifierConfig config,
             boolean callContext,
             NameSoundMatcher sounds
     ) {
+        Identity best = null;
+        boolean asks = asksSomething(text);
+        String studentId = normalize(config.studentId);
+        if (mentionsStudentId(text, studentId)) {
+            int at = digitsOf(text).indexOf(studentId);
+            if (at < 0) at = text.indexOf(studentId);
+            best = stronger(best, new Identity(IdentitySource.STUDENT_ID, NameCall.of(text, at, at + studentId.length(), true, asks), true));
+        }
         String name = normalize(config.displayName);
-        if (mentionsStudentId(text, normalize(config.studentId))) {
-            return IdentityMatch.STUDENT_ID;
-        }
-        if (tokenMatch(text, name, callContext)) return IdentityMatch.EXACT_NAME;
+        best = stronger(best, spelled(text, name, IdentitySource.EXACT_NAME, callContext, asks));
         for (String item : config.aliases) {
-            if (tokenMatch(text, normalize(item), callContext)) return IdentityMatch.ALIAS;
+            best = stronger(best, spelled(text, normalize(item), IdentitySource.ALIAS, callContext, asks));
         }
-        if (sounds == null) return IdentityMatch.NONE;
-        // Sound-alike matching only for multi-character names: one syllable matches far too much.
-        if (name.length() >= 2 && sounds.soundsLike(text, name)) return IdentityMatch.SOUNDS_LIKE_NAME;
-        for (String item : config.aliases) {
-            String alias = normalize(item);
-            if (alias.length() >= 2 && sounds.soundsLike(text, alias)) return IdentityMatch.SOUNDS_LIKE_ALIAS;
+        if (sounds != null) {
+            best = stronger(best, spoken(text, name, false, sounds, asks));
+            for (String item : config.aliases) {
+                best = stronger(best, spoken(text, normalize(item), true, sounds, asks));
+            }
         }
-        return IdentityMatch.NONE;
+        return best;
+    }
+
+    private static Identity stronger(Identity a, Identity b) {
+        if (a == null) return b;
+        if (b == null) return a;
+        return b.weight() > a.weight() ? b : a;
+    }
+
+    /** The name or form of address as the student wrote it. */
+    private static Identity spelled(
+            String text, String token, IdentitySource source, boolean callContext, boolean asks
+    ) {
+        if (token.isEmpty()) return null;
+        if (token.length() == 1) {
+            return callContext && addressed(text, token) ? new Identity(source, NameCall.Kind.MENTIONED, true) : null;
+        }
+        Identity best = null;
+        for (int at = text.indexOf(token); at >= 0; at = text.indexOf(token, at + 1)) {
+            best = stronger(best, new Identity(source, NameCall.of(text, at, at + token.length(), true, asks), true));
+        }
+        return best;
+    }
+
+    /** Other characters with the same sound. Only for longer names: one syllable matches far too much. */
+    private static Identity spoken(
+            String text, String token, boolean alias, NameSoundMatcher sounds, boolean asks
+    ) {
+        if (token.length() < 2) return null;
+        Identity best = null;
+        for (int at = sounds.indexOf(text, token, 0); at >= 0; at = sounds.indexOf(text, token, at + 1)) {
+            int end = at + token.length();
+            boolean name = sounds.readsAsName(text, token, at);
+            IdentitySource source = alias
+                    ? (name ? IdentitySource.SPOKEN_ALIAS : IdentitySource.WORDLIKE_ALIAS)
+                    : (name ? IdentitySource.SPOKEN_NAME : IdentitySource.WORDLIKE_NAME);
+            best = stronger(best, new Identity(source, NameCall.of(text, at, end, name, asks), false));
+        }
+        return best;
     }
 
     /**
@@ -139,13 +276,18 @@ public final class CueClassifier {
         if (studentId.isEmpty()) return false;
         if (text.contains(studentId)) return true;
         if (!studentId.chars().allMatch(Character::isDigit)) return false;
+        return digitsOf(text).contains(studentId);
+    }
+
+    /** Same length as [text], with Chinese numerals replaced by digits. */
+    private static String digitsOf(String text) {
         StringBuilder digits = new StringBuilder(text.length());
         for (int i = 0; i < text.length(); i++) {
             char c = text.charAt(i);
             int index = CHINESE_DIGITS.indexOf(c);
             digits.append(index >= 0 ? CHINESE_DIGIT_VALUES.charAt(index) : c);
         }
-        return digits.indexOf(studentId) >= 0;
+        return digits.toString();
     }
 
     private static final String CHINESE_DIGITS = "零〇洞一幺二两三四五六七八九";
@@ -154,10 +296,6 @@ public final class CueClassifier {
     /** Returns whether text contains a built-in roll-call or call-on-student expression. */
     public static boolean containsCallCue(String rawText) {
         return containsAny(normalize(rawText), ClassroomCueLexicon.CALL_CUES);
-    }
-
-    private static boolean soundsAlike(IdentityMatch identity) {
-        return identity == IdentityMatch.SOUNDS_LIKE_NAME || identity == IdentityMatch.SOUNDS_LIKE_ALIAS;
     }
 
     private static double thresholdFor(int sensitivity, CueType type) {
@@ -190,12 +328,6 @@ public final class CueClassifier {
      * "明"), so they only count when the teacher is calling on someone and the character is
      * used as a form of address.
      */
-    private static boolean tokenMatch(String text, String token, boolean callContext) {
-        if (token.isEmpty()) return false;
-        if (token.length() == 1) return callContext && addressed(text, token);
-        return text.contains(token);
-    }
-
     private static boolean addressed(String text, String token) {
         String[] suffixes = {"同学", "你", "来", "回答", "起来", "站起来"};
         String[] prefixes = {"请", "叫", "点到", "轮到"};
@@ -210,14 +342,35 @@ public final class CueClassifier {
 
     /** Returns whether text contains a built-in classroom question/task expression. */
     public static boolean looksLikeQuestion(String rawText) {
-        String text = normalize(rawText);
+        return asksSomething(normalize(rawText));
+    }
+
+    private static boolean asksSomething(String text) {
         return containsAny(text, ClassroomCueLexicon.QUESTION_CUES)
                 || text.contains("?") || text.contains("？");
     }
 
+    /** The teacher speaks to one person: 你, but not 你们. */
+    static boolean addressesOne(String text) {
+        for (int at = text.indexOf('你'); at >= 0; at = text.indexOf('你', at + 1)) {
+            if (at + 1 >= text.length() || text.charAt(at + 1) != '们') return true;
+        }
+        return false;
+    }
+
+    /** Whether the sentence starts a roll call or sign-in without naming anyone. */
+    public static boolean opensRollCall(String rawText) {
+        return RollCallPhrases.opensRollCall(normalize(rawText));
+    }
+
     /** Returns whether a partial or final transcript contains any configured strong keyword. */
     public static boolean containsCustomKeyword(String rawText, List<String> customKeywords) {
-        return containsAny(normalize(rawText), customKeywords);
+        String text = normalize(rawText);
+        for (String keyword : customKeywords) {
+            String value = normalize(keyword);
+            if (!value.isEmpty() && RollCallPhrases.containsKeyword(text, value)) return true;
+        }
+        return false;
     }
 
     /** Number of unique built-in call and question expressions. */

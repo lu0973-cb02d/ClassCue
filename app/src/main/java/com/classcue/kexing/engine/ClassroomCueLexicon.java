@@ -69,15 +69,8 @@ final class ClassroomCueLexicon {
             "朗读一下", "读一下", "读一遍", "念一下", "背一下", "比较一下",
             "对比一下", "评价一下", "评论一下", "预测一下",
 
-            // Common question targets in university classes.
-            "区别", "不同点", "相同点", "共同点", "联系", "关系", "作用", "意义",
-            "原因", "影响", "特点", "特征", "性质", "优点", "缺点", "优缺点",
-            "依据", "条件", "前提", "结论", "定义", "概念", "公式", "原理",
-            "过程", "步骤", "方法", "思路", "答案", "观点", "看法", "启示",
-            "判断依据", "理论依据", "现实意义", "实际意义", "主要内容",
-            "中心思想", "核心观点", "关键词", "主题是什么", "作者为什么",
-            "说明了什么", "体现了什么", "反映了什么", "告诉我们什么",
-            "能得出什么", "可以得出什么", "由此可见什么",
+            "主题是什么", "作者为什么", "说明了什么", "体现了什么", "反映了什么",
+            "告诉我们什么", "能得出什么", "可以得出什么", "由此可见什么",
 
             // Requests that often precede selecting a student.
             "谁来回答", "谁能回答", "谁知道", "谁来说说", "谁来讲讲",
@@ -89,6 +82,20 @@ final class ClassroomCueLexicon {
             "还有补充吗", "谁来补充", "谁有补充", "谁有不同意见",
             "还有别的答案吗", "还有其他答案吗", "赞成还是反对",
             "正确还是错误", "对还是错"
+    );
+
+    /**
+     * Common question targets in university classes. On their own they are lecture vocabulary
+     * ("请大家注意这个公式的适用条件"), so they only make a question when the teacher is talking to one
+     * student: "你的思路", "你的看法".
+     */
+    static final List<String> TOPIC_NOUNS = terms(
+            "区别", "不同点", "相同点", "共同点", "联系", "关系", "作用", "意义",
+            "原因", "影响", "特点", "特征", "性质", "优点", "缺点", "优缺点",
+            "依据", "条件", "前提", "结论", "定义", "概念", "公式", "原理",
+            "过程", "步骤", "方法", "思路", "答案", "观点", "看法", "启示",
+            "判断依据", "理论依据", "现实意义", "实际意义", "主要内容",
+            "中心思想", "核心观点", "关键词"
     );
 
     /**
@@ -112,6 +119,7 @@ final class ClassroomCueLexicon {
     static int size() {
         LinkedHashSet<String> unique = new LinkedHashSet<>(CALL_CUES);
         unique.addAll(QUESTION_CUES);
+        unique.addAll(TOPIC_NOUNS);
         unique.addAll(AUDIENCE_CUES);
         return unique.size();
     }

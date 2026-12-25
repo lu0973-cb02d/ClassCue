@@ -1,5 +1,6 @@
 package com.classcue.kexing.data
 
+import com.classcue.kexing.engine.CueClassifier
 import com.classcue.kexing.engine.CueType
 import com.classcue.kexing.model.AppSettings
 import com.classcue.kexing.model.CueFeedback
@@ -27,7 +28,11 @@ object FeedbackCorpus {
         val fromEvents = items.events.mapNotNull { event ->
             val label = when (event.feedback) {
                 CueFeedback.FALSE_ALARM -> "lecture"
-                CueFeedback.USEFUL -> if (event.type == CueType.GENERAL_QUESTION) "class" else "me"
+                CueFeedback.USEFUL -> when {
+                    event.type == CueType.GENERAL_QUESTION -> "class"
+                    event.reason.startsWith(CueClassifier.REASON_ROLL_CALL_OPENING) -> "rollcall"
+                    else -> "me"
+                }
                 CueFeedback.NONE -> return@mapNotNull null
             }
             // The alert text carries the lines before it; the last one is what raised the alert.
@@ -41,7 +46,7 @@ object FeedbackCorpus {
     fun write(items: Items, settings: AppSettings): String = buildString {
         appendLine("# 课醒提醒反馈语料（由用户标记导出）")
         appendLine("# 学生设置已替换为：姓名 $PLACEHOLDER_NAME，称呼 $PLACEHOLDER_ALIAS，学号 $PLACEHOLDER_ID。")
-        appendLine("# me = 应当提醒（标为“有用”的点名/问我，或标为漏报的句子）；class = 有用的全班提问；lecture = 误报。")
+        appendLine("# me = 应当提醒（标为“有用”的点名/问我，或标为漏报的句子）；class = 有用的全班提问；rollcall = 老师宣布点名或签到；lecture = 误报。")
         appendLine("# 课程内容和其他同学的名字没有替换，分享前请逐行检查并删改。")
         lines(items, settings).forEach { appendLine("${it.label}\t${it.text}") }
     }

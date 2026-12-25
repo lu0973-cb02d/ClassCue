@@ -4,6 +4,7 @@ import com.classcue.kexing.model.AppSettings
 import com.classcue.kexing.model.AutoAnswerScope
 import java.util.ArrayDeque
 import java.util.Locale
+import kotlin.math.abs
 
 /**
  * Decides, sentence by sentence, whether the student should be alerted. Pure logic with no Android
@@ -56,35 +57,51 @@ class CueEngine(private val nameSounds: CueClassifier.NameSoundMatcher?) {
         val result: CueResult,
         /** The teacher's recent words that triggered the alert, oldest first, one line each. */
         val contextWindow: String,
+        /** Always [AutoAi.Off] for an [early] alert: half a question is not worth sending. */
         val autoAi: AutoAi,
         /** True when the alert came from a stable partial result before the sentence ended. */
         val early: Boolean
     )
 
-    /** [result] is what the classifier concluded (shown in the UI); [alert] is non-null to notify. */
-    data class Decision(val result: CueResult, val alert: Alert?)
+    /**
+     * [result] is what the classifier concluded (shown in the UI); [alert] is non-null to notify.
+     *
+     * [revision] is non-null when the sentence that raised the last early alert has ended: it is the
+     * same alert with the whole sentence, its final type and the AI request. It replaces the early
+     * one quietly; the student was already notified.
+     */
+    data class Decision(val result: CueResult, val alert: Alert?, val revision: Alert? = null)
 
     private data class Line(val text: String, val at: Long)
 
     private val history = ArrayDeque<Line>()
     private var identityArmedUntil = 0L
+    /** When the student was last named, and until when a roll call is assumed to be running. */
+    private var identityAt = NEVER
+    private var rollCallUntil = 0L
     private var lastAlertAt = 0L
     private var lastAlertKey = ""
+    private var lastAlertType = CueType.NONE
+    private var openingAlertAt = NEVER
     private var autoAiLimiter: Pair<Int, SlidingWindowLimiter>? = null
 
     /** Strong-evidence signature seen in the previous partial of the current sentence. */
     private var previousPartialSignature: String? = null
-    /** The current sentence already alerted from a partial; its final result must not alert again. */
-    private var earlyAlertedSentence = false
+    /** What the current sentence already alerted as from a partial; its final result only revises it. */
+    private var earlyResult: CueResult? = null
 
     @Synchronized
     fun reset() {
         history.clear()
         identityArmedUntil = 0L
+        identityAt = NEVER
+        rollCallUntil = 0L
         lastAlertAt = 0L
         lastAlertKey = ""
+        lastAlertType = CueType.NONE
+        openingAlertAt = NEVER
         previousPartialSignature = null
-        earlyAlertedSentence = false
+        earlyResult = null
     }
 
     /** A finished sentence from the recognizer. */
@@ -92,35 +109,47 @@ class CueEngine(private val nameSounds: CueClassifier.NameSoundMatcher?) {
     fun onFinal(rawText: String, now: Long, settings: Settings): Decision {
         val text = rawText.trim()
         previousPartialSignature = null
-        val alreadyAlerted = earlyAlertedSentence
-        earlyAlertedSentence = false
+        val early = earlyResult
+        earlyResult = null
         if (text.isEmpty()) return Decision(CueResult.none(0.0, "没有可分析的文字"), null)
 
+        val config = settings.classifier
+        val named = CueClassifier.mentionsIdentity(text, config, nameSounds)
+        val explicitQuestion = CueClassifier.hasExplicitQuestionSignal(text)
+        val sinceNamed = now - identityAt
+        if (named || (now < identityArmedUntil && explicitQuestion)) {
+            identityArmedUntil = now + settings.followupWindowMs
+        }
+        if (CueClassifier.opensRollCall(text)) rollCallUntil = now + ROLL_CALL_MS
+
+        val classified = CueClassifier.classify(text, config, nameSounds)
+        val followsName = !named && now < identityArmedUntil
+        val raw = when {
+            // During a roll call "李明华怎么没来" is about the next name, not a question to this student.
+            !classified.shouldAlert() && now < identityArmedUntil && explicitQuestion && now >= rollCallUntil ->
+                CueResult(CueType.DIRECT_QUESTION, RiskLevel.MEDIUM, 0.74, "你的称呼刚刚出现，附带后续课堂问题", true)
+            // "陈思远。""你来说一下为什么": the second sentence goes to the student just named. One
+            // that starts with somebody else's name does not.
+            classified.type == CueType.GENERAL_QUESTION && followsName &&
+                sinceNamed <= SAME_PERSON_MS && STARTS_WITH_YOU.containsMatchIn(CueClassifier.normalize(text)) &&
+                settings.classifier.detectQuestions ->
+                CueResult(CueType.DIRECT_QUESTION, RiskLevel.MEDIUM, 0.80, "刚叫到你，接着向你提问", true)
+            else -> classified
+        }
+        // Before this sentence joins the history: it is judged by what was said before it.
+        val result = upgradeRollCall(raw, text, now)
+        if (named) identityAt = now
         history.addLast(Line(text, now))
         trimHistory(now)
-
-        val config = settings.classifier
-        if (CueClassifier.mentionsIdentity(text, config, nameSounds)) {
-            identityArmedUntil = now + settings.followupWindowMs
-        }
-        val explicitQuestion = CueClassifier.hasExplicitQuestionSignal(text)
-        if (now < identityArmedUntil && explicitQuestion) {
-            identityArmedUntil = now + settings.followupWindowMs
-        }
-        val classified = CueClassifier.classify(text, config, nameSounds)
-        val raw = if (!classified.shouldAlert() && now < identityArmedUntil && explicitQuestion) {
-            CueResult(CueType.DIRECT_QUESTION, RiskLevel.MEDIUM, 0.74, "你的称呼刚刚出现，附带后续课堂问题")
-        } else classified
         val contextWindow = contextWindow(now, settings)
-        val result = upgradeRollCall(raw, contextWindow)
-        if (!result.shouldAlert()) return Decision(result, null)
-        if (alreadyAlerted) {
-            // The same sentence alerted a moment ago from its partial result.
-            lastAlertAt = now
-            lastAlertKey = dedupeKey(text)
-            return Decision(result, null)
+        if (early != null) {
+            // The same sentence alerted a moment ago from its partial result. Its last words often
+            // hold the question, so the alert now gets all of it.
+            val whole = if (result.shouldAlert()) result else early
+            return Decision(result, null, alert(whole, contextWindow, now, settings, early = false))
         }
-        if (isDuplicate(text, now, settings)) return Decision(result, null)
+        if (!result.shouldAlert()) return Decision(result, null)
+        if (isDuplicate(text, result, now, settings)) return Decision(result, null)
         return Decision(result, alert(result, contextWindow, now, settings, early = false))
     }
 
@@ -137,21 +166,18 @@ class CueEngine(private val nameSounds: CueClassifier.NameSoundMatcher?) {
      */
     @Synchronized
     fun onPartial(rawText: String, now: Long, settings: Settings): Decision? {
-        if (!settings.fastPartialAlerts || earlyAlertedSentence) return null
+        if (!settings.fastPartialAlerts || earlyResult != null) return null
         val text = CueClassifier.normalize(rawText)
         val signature = strongSignature(text, settings.classifier)
         val stable = signature != null && signature == previousPartialSignature
         previousPartialSignature = signature
         if (!stable) return null
 
-        val result = upgradeRollCall(
-            CueClassifier.classify(text, settings.classifier, null),
-            contextWindow(now, settings, rawText.trim())
-        )
+        val result = upgradeRollCall(CueClassifier.classify(text, settings.classifier, null), rawText.trim(), now)
         if (!result.shouldAlert()) return null
-        if (isDuplicate(text, now, settings)) return null
-        earlyAlertedSentence = true
-        val early = CueResult(result.type, result.risk, result.confidence, result.reason + "（句子未完即提醒）")
+        if (isDuplicate(text, result, now, settings)) return null
+        earlyResult = result
+        val early = CueResult(result.type, result.risk, result.confidence, result.reason + "（句子未完即提醒）", result.personal)
         return Decision(early, alert(early, contextWindow(now, settings, rawText.trim()), now, settings, early = true))
     }
 
@@ -168,7 +194,9 @@ class CueEngine(private val nameSounds: CueClassifier.NameSoundMatcher?) {
     private fun alert(result: CueResult, contextWindow: String, now: Long, settings: Settings, early: Boolean): Alert {
         lastAlertAt = now
         lastAlertKey = dedupeKey(contextWindow.lineSequence().lastOrNull().orEmpty())
-        val autoAi = if (result.type in settings.autoAnswerTypes) {
+        lastAlertType = result.type
+        if (opensRollCall(result)) openingAlertAt = now
+        val autoAi = if (!early && result.type in settings.autoAnswerTypes) {
             val limiter = limiter(settings.autoAiLimitPer10Min)
             if (limiter.tryAcquire(now)) {
                 AutoAi.Send(aiContext(contextWindow))
@@ -180,23 +208,41 @@ class CueEngine(private val nameSounds: CueClassifier.NameSoundMatcher?) {
         return Alert(result, contextWindow, autoAi, early)
     }
 
-    private fun isDuplicate(text: String, now: Long, settings: Settings): Boolean {
+    /**
+     * The same words heard twice (re-segmented by the recognizer, or simply repeated) alert once per
+     * cooldown. A sentence that says more does not count as the same: "陈思远" followed by "陈思远，你来
+     * 回答为什么选 C" is the question itself.
+     */
+    private fun isDuplicate(text: String, result: CueResult, now: Long, settings: Settings): Boolean {
+        // "下面点名", "念到名字的答到", "花名册呢": one roll call, one alert that it has started.
+        if (opensRollCall(result) && now - openingAlertAt < OPENING_REPEAT_MS) return true
+        if (now - lastAlertAt >= settings.cooldownMs || lastAlertKey.isEmpty()) return false
+        if (result.type == CueType.DIRECT_QUESTION && lastAlertType != CueType.DIRECT_QUESTION) return false
         val key = dedupeKey(text)
-        return now - lastAlertAt < settings.cooldownMs &&
-            lastAlertKey.isNotEmpty() &&
-            (key.contains(lastAlertKey) || lastAlertKey.contains(key))
+        return (key.contains(lastAlertKey) || lastAlertKey.contains(key)) &&
+            abs(key.length - lastAlertKey.length) <= SAME_WORDS_SLACK
     }
 
-    /** Roll call plus a question in the recent context is the teacher asking this student. */
-    private fun upgradeRollCall(result: CueResult, contextWindow: String): CueResult =
-        if (result.type == CueType.ROLL_CALL && CueClassifier.looksLikeQuestion(contextWindow)) {
-            CueResult(
-                CueType.DIRECT_QUESTION,
-                if (result.risk == RiskLevel.LOW) RiskLevel.MEDIUM else result.risk,
-                maxOf(result.confidence, 0.76),
-                "检测到你的称呼，附带最近的课堂问题"
-            )
-        } else result
+    private fun opensRollCall(result: CueResult): Boolean = result.type == CueType.ROLL_CALL && !result.personal
+
+    /**
+     * A name right after a question is the teacher asking this student. Only what was just said
+     * counts, and not during a roll call: there a name is just the next one on the list.
+     */
+    private fun upgradeRollCall(result: CueResult, text: String, now: Long): CueResult {
+        if (result.type != CueType.ROLL_CALL || !result.personal) return result
+        val asked = CueClassifier.looksLikeQuestion(text) || (now >= rollCallUntil &&
+            history.toList().takeLast(QUESTION_LOOKBACK_LINES)
+                .any { now - it.at <= QUESTION_LOOKBACK_MS && CueClassifier.looksLikeQuestion(it.text) })
+        if (!asked) return result
+        return CueResult(
+            CueType.DIRECT_QUESTION,
+            if (result.risk == RiskLevel.LOW) RiskLevel.MEDIUM else result.risk,
+            maxOf(result.confidence, 0.76),
+            "检测到你的称呼，附带最近的课堂问题",
+            true
+        )
+    }
 
     /**
      * Recent final sentences within the context window, plus [pending] (a partial result) when
@@ -231,6 +277,19 @@ class CueEngine(private val nameSounds: CueClassifier.NameSoundMatcher?) {
     companion object {
         /** Characters at the end of a partial result that are still likely to be revised. */
         const val PARTIAL_TAIL_GUARD = 2
+        /** Two alerts within the cooldown are the same words when their lengths differ by at most this. */
+        private const val SAME_WORDS_SLACK = 3
+        /** How far back a question still belongs to the name that follows it. */
+        private const val QUESTION_LOOKBACK_LINES = 2
+        private const val QUESTION_LOOKBACK_MS = 20_000L
+        /** "你来说一下" within this long after a name goes to the student who was named. */
+        private const val SAME_PERSON_MS = 20_000L
+        /** A roll call is assumed to last this long after it was announced. */
+        private const val ROLL_CALL_MS = 3L * 60L * 1_000L
+        /** Phrases of one roll call alert once within this time. */
+        private const val OPENING_REPEAT_MS = 45_000L
+        private const val NEVER = Long.MIN_VALUE / 2
+        private val STARTS_WITH_YOU = Regex("^(?:好|来|那|嗯|对|就|请|行|啊|哎|那个)*你(?!们)")
         const val AI_CONTEXT_LINES = 20
         private const val HISTORY_MAX_LINES = 80
         private const val HISTORY_MAX_MS = 10L * 60L * 1_000L

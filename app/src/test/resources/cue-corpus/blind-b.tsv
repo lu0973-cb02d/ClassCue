@@ -1,0 +1,431 @@
+# A second set by two more authors. On its first measurement a quarter of the calls with a misspelled
+# name were missed, so it was used to improve the rules; blind-c.tsv is the one that was not.
+# Same labels as blind-a.tsv, plus:
+# lookalike = a lecture sentence with a common word that sounds like the student name in column three.
+rollcall	好了好了咱们先点个名啊
+rollcall	来来来上课之前我先过一遍人头
+rollcall	手机都拿出来扫码签到限时一分钟
+rollcall	我看看今天来了多少人啊感觉有点稀
+rollcall	学习通签到我发了赶紧的
+rollcall	先别聊了点名了点名了
+rollcall	老规矩啊开课先签到
+rollcall	今天突击查一下考勤别怪我
+rollcall	我数一下人啊一二三四
+rollcall	花名册呢我花名册呢哦在这儿现在开始念
+rollcall	念到的喊一声到啊我只念一遍
+rollcall	趁还没开讲先把到课情况登记一下
+rollcall	雨课堂那个码扫一下快快快
+rollcall	这人数不太对吧我得点一下
+rollcall	班长帮我数数现在到了几个
+rollcall	签到码投屏上了后排能看清不
+rollcall	行那咱们现在就开始点名哈
+rollcall	按学号来啊我从头往下念
+rollcall	手势签到已经开了画个那个Z就行
+rollcall	课间回来我再清点一下人数现在就清
+rollcall	都坐好我挨个念一下
+rollcall	先打卡再听课不打卡算你白来
+rollcall	我现在随机抽几个学号看人在不在
+rollcall	应到六十二我瞅瞅实到多少
+rollcall	那个签到二维码三十秒刷新一次现在扫
+rollcall	废话不多说先把考勤搞了
+rollcall	今天谁没来啊我查一下
+rollcall	一排一排报数快点从靠窗这边开始
+rollcall	定位签到发出去了啊人在教室的赶紧点
+rollcall	嗯那个啥先点名吧点完咱们讲树
+rollcall	好啦好啦上课之前呢我先把人头数一数
+rollcall	那个那个花名册我带来了啊咱们先过一遍
+rollcall	老规矩嘛开讲以前我念一念名字
+rollcall	今天人怎么稀稀拉拉的我得点一下
+rollcall	来把手机都拿出来现在扫码签到
+rollcall	签到那个码我投到屏幕上了赶紧扫
+rollcall	我看看啊到底来了几个喊到的吱一声
+rollcall	先不忙翻书咱先考个勤
+rollcall	嗯这个这个点名点名啊都听着
+rollcall	念到哪个哪个就答应一声莫装听不见
+rollcall	班长你帮我数一下现在坐了几个人
+rollcall	一二三四五哎我数数看今天到了好多个
+rollcall	课间回来人好像少了我再点一遍
+rollcall	趁还没打铃我先把考勤搞了
+rollcall	教务处要查的嘛没得法子现在点一哈
+rollcall	我眼睛不好使了念慢点你们答大声点
+rollcall	都坐好坐好我要叫名字了哈
+rollcall	今天这个近代史的课我先清点一下人数
+rollcall	打开那个学习通签到现在开始限两分钟
+rollcall	手势签到啊我画一个图形你们跟着画
+rollcall	这个名单是新打印的我对一对看哪个没来
+rollcall	来来来从学号前头开始报数
+rollcall	每个组长看一下你们组人齐没齐现在报给我
+rollcall	老头子今天要查人了哦不要怪我
+rollcall	先点个到再讲牛顿不然讲完人跑光了
+rollcall	我核对一下啊应到六十二实到好多
+rollcall	医学基础这个课人命关天先看看哪些人没到
+rollcall	签个到签个到纸从第一排往后传现在就写
+rollcall	喊到起立让我认认脸一个学期了还认不全
+rollcall	哎呀差点忘了还没点名来现在点
+me	陈思远
+me	陈思远到了没
+me	陈思远在不在
+me	下一个陈思远
+me	好下一位陈思远
+me	陈思远人呢
+me	陈思远来了吗
+me	嗯到了好陈思远
+me	陈思远同学
+me	陈思远陈思远
+me	那个陈思远有没有
+me	陈思远没来是吧
+me	陈思远我看看啊陈思远
+me	行过了陈思远呢
+me	陈思远喊到没听见啊
+me	最后一个陈思远
+me	陈思远签了没
+me	好的下面是陈思远
+me	陈思远你来回答一下这个
+me	陈思远上来把这个链表反转写一下
+me	来陈思远你说说条件概率咋理解
+me	陈思远别刷手机了啊我看见了
+me	陈思远醒醒都快睡成静态变量了
+me	陈思远下课来找我一下
+me	这题让陈思远讲讲他的思路
+me	陈思远你们组的营销方案呢
+me	哎陈思远你笑啥呢分享一下
+me	陈思远听到没有我刚说的啥
+me	我想请陈思远来当一下这个顾客
+me	陈思远黑板借你你来画这棵树
+me	是吧陈思远你上次作业就这么写的
+me	陈思远你作业我看了有点东西啊
+me	后面那个陈思远往前坐坐
+me	陈思远帮我把投影线插一下
+me	这个期望你算出来多少陈思远
+me	陈思远站起来清醒清醒
+me	不会没关系陈思远你先猜一个
+me	陈思远你那个代码跑通了没下课给我看看
+me	来掌声有请陈思远上台路演
+me	陈思远你觉得这广告戳不戳你
+me	陈思远啊
+me	陈思远到了没
+me	陈思远来了没有
+me	下一个陈思远
+me	好下面是陈思远
+me	嗯坐下吧陈思远
+me	陈思远陈思远在不在
+me	那个陈思远呢
+me	陈思远人呢又跑啦
+me	陈思远答应一声嘛
+me	陈思远今天来没来哦
+me	好的晓得了然后陈思远
+me	陈思远是哪一个举个手
+me	我看看啊陈思远
+me	陈思远上回就没来这回呢
+me	张伟到了好陈思远
+me	陈思远三号没人应是吧陈思远
+me	陈思远你来说说这个加速度朝哪边
+me	来陈思远上黑板把这个受力图画一哈
+me	陈思远你起来讲讲鸦片战争是哪一年打的
+me	这个细胞膜的结构嘛请陈思远回答一下
+me	陈思远你莫打瞌睡了听到起
+me	陈思远手机收起来看黑板
+me	下课了陈思远到我这儿来一趟
+me	陈思远你的实验报告我有话跟你讲
+me	哎陈思远你笑啥子说出来大家听听
+me	陈思远同学你把刚才那段话再念一遍
+me	这道题嘛嗯陈思远你试一下
+me	陈思远你上来量一量血压给他们看
+me	我问你哦陈思远动量守恒要啥子前提
+me	陈思远你别光点头你说是为啥子
+me	后头那个是不是陈思远坐前面来
+me	陈思远帮我把投影仪弄一下它又黑了
+me	等会儿陈思远别走啊我找你
+me	这个辛丑条约赔了多少陈思远你晓得不
+me	陈思远你接着他往下说
+me	嗯那个陈思远啊你的看法呢
+me	陈思远听到没有这个要考的
+me	心脏有几个腔来着陈思远
+me	陈思远你们寝室那个事下课跟我说
+someone	来找个人回答一下
+someone	这题谁会啊举个手
+someone	有没有勇士上来写一下
+someone	我抽一个幸运观众啊
+someone	靠窗那个穿灰卫衣的你来说说
+someone	后排戴帽子那位起来答一下
+someone	来学号尾号是七的那个
+someone	第三排中间的同学你读一下这段定义
+someone	谁来给我讲讲快排咋分区的
+someone	没人举手那我可随机点了啊
+someone	刚才点头最起劲的那个你上来
+someone	来一组派个代表上台讲
+someone	这个概率谁敢报个数
+someone	上次没发言的今天补一个呗
+someone	你对就是你别左右看了
+someone	同桌那位你帮他答
+someone	谁上来把二叉树中序遍历走一遍
+someone	主动回答加平时分啊有没有人要
+someone	那个抱着奶茶的朋友说两句
+someone	有请下一位受害者上黑板
+someone	这道贝叶斯谁来试试水
+someone	前排这位你觉得目标人群是谁
+someone	来个人把PPT上这段念一下
+someone	转盘转到谁就是谁啊开转了
+someone	还有没有别的解法谁想秀一下
+someone	这道题哪个上来做一下嘛
+someone	有没得人愿意到黑板上推一推这个公式
+someone	来找个同学把这一段念一念
+someone	靠窗那个穿灰衣服的你来说
+someone	第三排戴眼镜那个男娃儿起来答一下
+someone	我抽一个学号啊尾号是七的起来
+someone	哪个晓得戊戌变法为啥子失败的站起来讲
+someone	刚才打哈欠那位对就是你回答一下
+someone	最后一排中间那个你说血红蛋白是干啥的
+someone	来个自告奋勇的莫让我一个人唱独角戏
+someone	班上有没得会画电路图的上来画
+someone	哪位同学帮我把黑板擦一下然后把例题抄上去
+someone	这个问题我要请人回答了啊都莫低头
+someone	课代表你来把上节课讲的复述一哈
+someone	左边这一组派个代表上台讲
+someone	嗯我随便点一个穿红毛衣的那位
+someone	你对就是你莫往后看起来说两句
+someone	哪个愿意当病人上来我示范一下触诊
+someone	从这一排开始一人一句往下读
+someone	今天几号二十五号那就学号二十五的来答
+someone	有没有人敢说说你对李鸿章的看法
+someone	坐在门口那个同学你把答案念出来听听
+someone	刚刚哪个说不对的站起来讲讲哪里不对
+someone	请一位女同学来读一下这段条约原文
+someone	前头那位扎辫子的你上来算算这个速度
+lecture	好咱们今天接着讲栈和队列
+lecture	栈就是后进先出跟叠盘子一个道理
+lecture	队列呢就像食堂打饭先来的先走
+lecture	链表的好处就是插入删除贼方便
+lecture	但是你想找第几个就得一个个往后捋
+lecture	这个指针指空了程序直接原地去世
+lecture	数组下标从零开始这个别再错了啊
+lecture	递归说白了就是自己套娃自己
+lecture	一定要写出口不然就无限套娃栈溢出
+lecture	时间复杂度咱们只看最高那一项
+lecture	这个算法是n方的数据一大直接卡死
+lecture	快排平均是nlogn最坏会退化
+lecture	归并就很稳但是吃空间
+lecture	哈希表查找快得离谱这就是yyds
+lecture	冲突了怎么办拉链法或者开放寻址
+lecture	二叉搜索树左小右大记住没
+lecture	平衡树就是怕你长成一根面条
+lecture	图的遍历有深搜和广搜两条路子
+lecture	深搜就是一条道走到黑再回头
+lecture	最短路那个迪杰斯特拉下周细讲
+lecture	概率这东西反直觉的地方特别多
+lecture	扔硬币连着十次正面下一次还是一半
+lecture	条件概率就是把样本空间缩小了看
+lecture	全概率公式就是分情况再加起来
+lecture	贝叶斯说白了就是看到证据改想法
+lecture	独立和互斥别搞混这俩完全两码事
+lecture	期望不是你期待的那个值啊
+lecture	方差就是衡量它有多能蹦跶
+lecture	正态分布那个钟形曲线大家都见过
+lecture	大数定律告诉你赌久了必亏
+lecture	中心极限定理是真的顶
+lecture	抽奖那个中奖率你们自己算算就知道了
+lecture	营销不等于推销这个先掰扯清楚
+lecture	四个P产品价格渠道促销背下来
+lecture	定位就是在用户脑子里占个坑
+lecture	你先想清楚卖给谁再想怎么卖
+lecture	这个奶茶品牌联名直接出圈了
+lecture	所谓饥饿营销就是故意让你抢不到
+lecture	用户画像别写得跟查户口似的
+lecture	流量贵得很复购才是王道
+lecture	看这页PPT右下角那个漏斗图
+lecture	我在黑板左边写定义右边写例子
+lecture	这条线画歪了凑合看吧
+lecture	红色粉笔标的是重点期末大概率考
+lecture	这块板书我擦了啊没抄的拍照
+lecture	作业是课本第三章后面一三五题
+lecture	周日晚上十二点前交到学习通
+lecture	实验报告记得附运行截图
+lecture	抄代码的我一眼就能看出来别整活
+lecture	小组作业四到六个人自己组队
+lecture	期中考试定在第九周闭卷
+lecture	下周这节课换到三号楼二零五
+lecture	课代表回头把课件发群里
+lecture	机房那边环境我已经让人装好了
+lecture	教材用第二版第三版页码对不上
+lecture	答疑时间是周三下午我在办公室
+lecture	平时分占百分之三十别不当回事
+lecture	说个题外话我昨天加班到两点
+lecture	刚入职真的啥表都要填
+lecture	食堂二楼那个麻辣烫可以的我亲测
+lecture	我当年学这个也是一脸懵
+lecture	听不懂很正常多敲几遍就有手感了
+lecture	今天这嗓子有点劈叉大家凑合听
+lecture	空调咋这么冷啊谁有遥控器
+lecture	投影又抽风了等我重启一下
+lecture	麦有没有声音后面能听见吗算了我喊吧
+lecture	这个知识点考研必考划重点
+lecture	面试的时候八股文经常问这个
+lecture	大家看这个例子一个班里有两个人同天生日
+lecture	概率其实高到你不敢信
+lecture	我们假设这个病的发病率是千分之一
+lecture	就算检测阳性你真得病的可能也不高
+lecture	所以别一看报告就慌
+lecture	比如你开个咖啡店开在宿舍楼下
+lecture	问题来了价格定高了没人买
+lecture	解决方法其实有好几种咱们一个个看
+lecture	前提条件是数组必须有序
+lecture	二分查找每次砍一半爽得很
+lecture	边界那个加一减一是万恶之源
+lecture	调试的时候多打印几行别干瞪眼
+lecture	程序员的尽头是改bug这话真不假
+lecture	这段伪代码你们品一品
+lecture	然后然后这个结点它就挂到右边去了
+lecture	就是说嗯这个地方它其实是个坑
+lecture	刚才讲到哪了哦对讲到堆
+lecture	大根堆就是爹永远比儿子大
+lecture	优先队列底层一般就用它
+lecture	这个定理证明不要求了知道结论就行
+lecture	泊松分布适合数单位时间来了几个
+lecture	指数分布它没有记忆性很佛系
+lecture	问卷设计别上来就问人家收入
+lecture	样本太小得出的结论纯属自嗨
+lecture	这波热度蹭得太硬反而翻车了
+lecture	同学们的期末复习资料我下周整理好
+lecture	讲完这节咱们休息十分钟
+lecture	厕所在走廊尽头快去快回
+lecture	行今天就到这儿下课吧拜拜
+lecture	出门记得把垃圾带走别让阿姨骂我
+lecture	好我们接着上回讲啊上回讲到哪儿了哦动量
+lecture	这个力嘛它不是凭空来的它有个施力的东西
+lecture	牛顿第二定律写出来就三个字母可是难得很
+lecture	你们看黑板这个箭头朝下就是重力
+lecture	摩擦力这个东西啊你离了它路都走不成
+lecture	所以说嘛嗯所以说合外力为零它就匀速走
+lecture	我年轻时候做这个实验那个气垫导轨老是漏气
+lecture	动能定理这个方法好就好在不用管中间过程
+lecture	这里有个条件啊斜面要光滑
+lecture	能量它不会没得只会从这样变成那样
+lecture	电场线你们就当它是个画出来的帮手
+lecture	库仑定律跟万有引力长得像得很
+lecture	这一步积分我就不细推了书上八十三页有
+lecture	单位莫搞错了焦耳是焦耳瓦特是瓦特
+lecture	角动量守恒你看那个滑冰的手一收就转得快
+lecture	熵这个字造得妙啊当年翻译的人有学问
+lecture	光的干涉嘛就是两列波碰到一起打架
+lecture	我讲个题外话我孙子昨天问我天为啥子是蓝的
+lecture	这个公式你背它干啥子你要晓得它咋来的
+lecture	一八四零年这个年份是个分水岭
+lecture	林则徐在虎门销烟那是下了决心的
+lecture	南京条约一签五口就通商了
+lecture	洋务运动喊的是自强跟求富两个口号
+lecture	甲午那一仗打完朝野上下才真的慌了
+lecture	康有为梁启超他们公车上书
+lecture	辛亥革命枪声一响清朝就摇摇欲坠了
+lecture	五四那天学生们从天安门出发
+lecture	我老家祠堂里头还挂着一块光绪年间的匾
+lecture	史料要互相对着看不能听一面之词
+lecture	这段历史嘛说起来心头不是滋味
+lecture	那个时候一斤米要多少钱你们想都想不到
+lecture	张之洞在武汉办铁厂花了好大的力气
+lecture	太平天国后期内部闹得一塌糊涂
+lecture	你们有空去博物馆走一走比看书强
+lecture	这个问题史学界到现在还在争
+lecture	人体有两百零六块骨头小娃儿还要多些
+lecture	心脏一天跳十万次上下它从来不请假
+lecture	白细胞就是身体里头的兵
+lecture	血压高了自己往往没得感觉这才吓人
+lecture	胰岛素是胰腺分泌的记到起
+lecture	洗手这个事看着小当年可是救了好多命
+lecture	肺泡摊开来有半个网球场那么大
+lecture	神经传导靠的是电信号加化学递质
+lecture	发烧其实是身体在打仗不要一烧就慌
+lecture	抗生素对病毒是没得用的莫乱吃
+lecture	我前年住院那个护士扎针一针就进去了
+lecture	解剖学名词多多念几遍就顺口了
+lecture	这张图是肾单位弯弯绕绕的那根是肾小管
+lecture	维生素C缺了牙龈要出血以前水手就吃这个亏
+lecture	熬夜伤肝这个话嘛有一定道理但不全对
+lecture	作业是课后第三第五第八题下周三交
+lecture	实验课改到星期四下午了地点还是老地方
+lecture	期末考试闭卷可以带计算器
+lecture	课件我晚上发到群里头
+lecture	下个礼拜我要去开会课由李老师代
+lecture	教材要第七版的旧版页码对不上
+lecture	这章不考但是你们最好还是看一看
+lecture	平时成绩占百分之三十
+lecture	小论文三千字题目自己定
+lecture	实验报告要手写不许打印抄别个的
+lecture	今天就讲到这里剩下的下回分解
+lecture	这个粉笔质量越来越撇了一写就断
+lecture	哎我刚才说到哪儿了哦对电势
+lecture	我这个人爱扯远扯远了拉回来
+lecture	现在的年轻人手指头划屏幕比翻书快
+lecture	我们当年读书哪有投影全靠抄
+lecture	食堂那个回锅肉最近分量少了哦
+lecture	天气冷了多穿点莫感冒了
+lecture	我这个嗓子昨晚上就不舒服
+lecture	大家注意看这个图的横坐标是时间
+lecture	同学们记住一句话实事求是
+lecture	这个点很重要我拿红笔圈起来
+lecture	到了十九世纪末形势就完全变了
+lecture	方法不止一种你爱用哪种用哪种
+lecture	这个问题我们放到第六章再说
+lecture	一个质点在平面上做圆周运动
+lecture	图上这个点就是平衡位置
+lecture	温度升到一百度水就开了这是在一个大气压下
+lecture	你看嘛这个弹簧压得越狠弹得越凶
+lecture	假设有个小球从五米高落下来
+lecture	比方说你推一堵墙墙也在推你
+lecture	这里头的道理说穿了简单得很
+lecture	我再啰嗦一遍矢量是有方向的
+lecture	好翻到下一页下一页
+lecture	这个字读作膈不读隔
+lecture	伽利略那个斜塔实验到底做没做还两说
+lecture	钱学森回国那阵子费了好多周折
+lecture	考试的时候步骤要写全光写个答案没得分
+lecture	我办公室在三楼东头周二下午都在
+lecture	图书馆那本参考书只有两本要借趁早
+lecture	这个推导有点长我们分三步走
+lecture	刚才那个例子举得不太恰当我换一个
+lecture	总而言之啊力是改变运动状态的原因
+lecture	屈原投江那是另一码事了我们不扯
+lecture	红细胞没得细胞核寿命一百二十天左右
+lecture	马关条约割了台湾这是刻骨铭心的
+lecture	窗户开个缝缝透透气闷得很
+lecture	这个激光笔电池又要没得了
+lecture	我退休以后打算回乡下种点菜
+lookalike	理想很丰满现实是代码跑不起来	李想
+lookalike	理想情况下哈希查找是常数时间	李想
+lookalike	我当年的理想是当游戏策划结果来教书了	李想
+lookalike	这个转化率不太理想得改改文案	李想
+lookalike	夏天冰饮销量一下就起飞了	夏添
+lookalike	去年夏天我还在写毕业论文呢	夏添
+lookalike	这教室夏天热得跟蒸笼一样	夏添
+lookalike	做防晒营销你不能等夏天才动手	夏添
+lookalike	早高峰地铁挤得我怀疑人生	高锋
+lookalike	饭点是外卖订单的高峰	高锋
+lookalike	这个分布有两个高峰叫双峰	高锋
+lookalike	选课高峰期系统必崩属于传统了	高锋
+lookalike	这个递推方程解出来就是复杂度	方成
+lookalike	列个方程把未知的p解出来	方成
+lookalike	特征方程这个线代应该学过吧	方成
+lookalike	一看到微分方程我也头大	方成
+lookalike	黎明前最黑暗调bug也是这个理	黎鸣
+lookalike	我昨晚改课件改到快黎明了	黎鸣
+lookalike	以前黎明代言的广告那是真火	黎鸣
+lookalike	有个早餐品牌就叫黎明听着还挺有味道	黎鸣
+lookalike	那批留洋回来的学生后来好多都当了教授	刘洋
+lookalike	詹天佑是小小年纪就出去留洋的	刘洋
+lookalike	我的老师当年也是留洋派喝咖啡讲洋文	刘洋
+lookalike	清末留洋成了风气好多人跑去日本	刘洋
+lookalike	那个时候的中国暮气沉沉看不到亮光	陈晨
+lookalike	这个铅球拿在手头沉沉的可下落一样快	陈晨
+lookalike	肝脏出了毛病右边肚皮会觉得沉沉的	陈晨
+lookalike	我昨晚上睡得昏昏沉沉的今天脑壳还是木的	陈晨
+lookalike	打江山容易守江山难这话不假	江珊
+lookalike	俗话说江山易改本性难移抽烟就是戒不脱	江珊
+lookalike	慈禧心头想的是她那个江山坐不坐得稳	江珊
+lookalike	我们老家那个山水哦真是江山如画	江珊
+lookalike	病房里头要保持安静病人才休息得好	安靖
+lookalike	人在安静的时候心跳大概七八十下	安靖
+lookalike	那个年代想找张安静的书桌都难	安靖
+lookalike	做这个干涉实验周围要安静桌子抖不得	安靖
+lookalike	吸气的时候胸廓张开膈肌往下走	张凯
+lookalike	验电器一带电那两片金箔就张开了	张凯
+lookalike	降落伞一张开阻力一下子就上去了	张凯
+lookalike	看喉咙的时候让病人张开嘴巴发啊的音	张凯

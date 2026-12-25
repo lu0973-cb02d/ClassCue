@@ -1,18 +1,12 @@
 package com.classcue.kexing.engine
 
-import com.ibm.icu.text.Transliterator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PinyinNameMatcherTest {
-    private val plain = Transliterator.getInstance("Han-Latin; Latin-ASCII; Lower")
-    private val names = Transliterator.getInstance("Han-Latin/Names; Latin-ASCII; Lower")
-    private val matcher = PinyinNameMatcher(
-        charPinyin = { plain.transliterate(it.toString()) },
-        surnamePinyin = { names.transliterate(it) }
-    )
+    private val matcher = icuNameMatcher()
 
     private fun config(name: String, aliases: List<String> = emptyList()) =
         ClassifierConfig(name, "", aliases, emptyList(), 3, true, true, true)
@@ -71,10 +65,26 @@ class PinyinNameMatcherTest {
         assertEquals(CueType.DIRECT_QUESTION, direct.type)
         assertTrue(direct.reason.contains("读音"))
 
-        // Without a call or question, a sound-alike name alone stays below the alert threshold.
-        assertFalse(CueClassifier.classify("张薇上次作业写得很好", config("张伟"), matcher).shouldAlert())
-        // Exact name alone still alerts as before.
+        // Characters that are no word of their own count like the name itself.
+        assertTrue(CueClassifier.classify("张薇上次作业写得很好", config("张伟"), matcher).shouldAlert())
         assertTrue(CueClassifier.classify("张伟上次作业写得很好", config("张伟"), matcher).shouldAlert())
+        // An ordinary word with the same sound does not, unless somebody is being called.
+        assertFalse(CueClassifier.classify("理想气体的性质我们下节课讲", config("李想"), matcher).shouldAlert())
+        assertTrue(CueClassifier.classify("下一个理想", config("李想"), matcher).shouldAlert())
+    }
+
+    @Test
+    fun wordsAreToldFromNames() {
+        fun reads(text: String, name: String) = matcher.indexOf(text, name, 0).let { at ->
+            assertTrue("$text / $name", at >= 0)
+            matcher.readsAsName(text, name, at)
+        }
+        listOf("沉思远" to "陈思远", "最后一个沉四元" to "陈思远", "程斯源" to "陈思远", "章伟你来" to "张伟", "沉晨签了没" to "陈晨").forEach { (text, name) ->
+            assertTrue(text, reads(text, name))
+        }
+        listOf(
+            "理想状态" to "李想", "城市远郊的房价" to "陈思远", "网经常断" to "王静", "往经度大的方向" to "王静", "内角和为一百八十度" to "何伟"
+        ).forEach { (text, name) -> assertFalse(text, reads(text, name)) }
     }
 
     @Test

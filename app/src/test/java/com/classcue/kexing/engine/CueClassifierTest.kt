@@ -133,6 +133,58 @@ class CueClassifierTest {
         assertFalse(CueClassifier.looksLikeQuestion("今天继续学习宏观经济学第三章"))
     }
 
+    /** Each character sounds like the one it is mapped to. */
+    private val sounds = object : CueClassifier.NameSoundMatcher {
+        private val alike = mapOf('沉' to '陈', '晨' to '陈', '源' to '远', '圆' to '远', '四' to '思', '理' to '李')
+        override fun indexOf(text: String, name: String, from: Int): Int =
+            text.map { alike[it] ?: it }.joinToString("").indexOf(name, from)
+    }
+    private val chen = config(name = "陈思远", keywords = emptyList(), aliases = listOf("思远", "班长"))
+
+    @Test
+    fun theBareNameIsACallHoweverItIsSpelled() {
+        listOf(
+            "陈思远", "陈思远同学", "嗯下一个陈思远", "学号零七陈思远", "陈思远来了没有", "陈思远陈思远叫你呢",
+            "沉思源", "沉四远同学", "接下来请沉思源同学", "思远", "思远同学", "班长"
+        ).forEach { line ->
+            val result = CueClassifier.classify(line, chen, sounds)
+            assertEquals(line, CueType.ROLL_CALL, result.type)
+            assertTrue(line, result.personal)
+        }
+    }
+
+    @Test
+    fun speakingToTheStudentCounts() {
+        listOf(
+            "沉思源你别睡了起来清醒一下", "有请我们的沉思源同学", "班长你过来一下", "思远啊你昨天那个程序跑通了没有",
+            "来思远这个积分你接着往下算", "刚才那步为什么能换序沉思源"
+        ).forEach { assertTrue(it, CueClassifier.classify(it, chen, sounds).personal) }
+    }
+
+    @Test
+    fun aWordThatOnlySoundsLikeTheNameStaysQuiet() {
+        val li = config(name = "李想", keywords = emptyList(), aliases = emptyList())
+        listOf(
+            "理想气体的性质我们下节课讲", "什么是理想气体呢", "理想状态下怎么计算这个力", "这就是他一生的理想", "在理想状态下摩擦力可以忽略"
+        ).forEach { assertFalse(it, CueClassifier.classify(it, li, sounds).shouldAlert()) }
+        assertTrue(CueClassifier.classify("理想你来回答一下", li, sounds).personal)
+        // The sentence is still heard as what it is: a question to the class.
+        assertEquals(CueType.GENERAL_QUESTION, CueClassifier.classify("大家想一想理想气体为什么没有体积", li, sounds).type)
+    }
+
+    @Test
+    fun anAliasInPassingStaysQuiet() {
+        assertFalse(CueClassifier.classify("课件我会让班长发到群里", chen, sounds).shouldAlert())
+    }
+
+    @Test
+    fun lectureVocabularyIsNotAQuestion() {
+        listOf("请大家注意这个公式的适用条件", "请大家把书翻到第三章看一下定义", "同学们觉得这个结论奇怪吧").forEach {
+            assertFalse(it, CueClassifier.classify(it, chen, sounds).shouldAlert())
+        }
+        assertEquals(CueType.DIRECT_QUESTION, CueClassifier.classify("陈思远你的思路呢", chen, sounds).type)
+    }
+
     private fun ClassifierConfig.copyWithName(name: String) = ClassifierConfig(
         name, "", aliases, customKeywords, sensitivity, detectRollCall, detectQuestions, detectGeneralQuestions
     )

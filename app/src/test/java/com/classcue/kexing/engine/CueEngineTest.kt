@@ -89,6 +89,92 @@ class CueEngineTest {
     }
 
     @Test
+    fun theWholeSentenceIsAddedToAnEarlyAlertAndOnlyThenSentToAi() {
+        val engine = CueEngine(null)
+        val s = settings(aiEnabled = true)
+        engine.onPartial("陈思远", 0L, s)
+        engine.onPartial("陈思远你来", 300L, s)
+        val early = engine.onPartial("陈思远你来分", 600L, s)!!.alert!!
+        assertTrue(early.early)
+        assertEquals("half a question is not sent", CueEngine.AutoAi.Off, early.autoAi)
+
+        val end = engine.onFinal("陈思远你来分析一下这个案例为什么会失败", 4_000L, s)
+        assertNull("no second notification", end.alert)
+        val revision = end.revision!!
+        assertEquals(CueType.DIRECT_QUESTION, revision.result.type)
+        assertEquals("陈思远你来分析一下这个案例为什么会失败", revision.contextWindow)
+        assertTrue(revision.autoAi is CueEngine.AutoAi.Send)
+        // Only the sentence that alerted early is revised.
+        assertNull(engine.onFinal("我们接着往下讲", 9_000L, s).revision)
+    }
+
+    @Test
+    fun anEarlyAlertKeepsItsTypeWhenTheFinalTextLosesTheName() {
+        val engine = CueEngine(null)
+        val s = settings()
+        assertNull(engine.onPartial("陈思远同学请回", 0L, s))
+        assertNotNull(engine.onPartial("陈思远同学请回答", 200L, s)?.alert)
+        val end = engine.onFinal("成四员这道题", 2_000L, s)
+        assertNull(end.alert)
+        assertEquals("成四员这道题", end.revision?.contextWindow)
+        assertTrue(end.revision!!.result.personal)
+    }
+
+    @Test
+    fun aSecondCallWithTheQuestionIsNotADuplicate() {
+        val engine = CueEngine(null)
+        val s = settings(aiEnabled = true)
+        assertEquals(CueType.ROLL_CALL, engine.onFinal("陈思远", 0L, s).alert?.result?.type)
+        val second = engine.onFinal("陈思远，你来回答一下为什么选C", 8_000L, s).alert
+        assertEquals(CueType.DIRECT_QUESTION, second?.result?.type)
+        assertTrue(second?.autoAi is CueEngine.AutoAi.Send)
+        // The same words again are.
+        assertNull(engine.onFinal("陈思远你来回答一下为什么选C", 12_000L, s).alert)
+    }
+
+    @Test
+    fun theSentenceAfterANameGoesToThatStudent() {
+        val engine = CueEngine(null)
+        val s = settings()
+        engine.onFinal("陈思远", 0L, s)
+        val follow = engine.onFinal("你来说一下这是为什么", 4_000L, s).alert
+        assertEquals(CueType.DIRECT_QUESTION, follow?.result?.type)
+
+        val other = CueEngine(null)
+        other.onFinal("陈思远", 0L, s)
+        val next = other.onFinal("李明华你来说一下这是为什么", 4_000L, s).alert
+        assertEquals("another name was called", CueType.GENERAL_QUESTION, next?.result?.type)
+    }
+
+    @Test
+    fun aRollCallIsNotAQuestionToTheStudent() {
+        val engine = CueEngine(null)
+        val s = settings(aiEnabled = true)
+        engine.onFinal("这个方法的作用我们上节课讲过", 0L, s)
+        val opening = engine.onFinal("下面点名", 20_000L, s).alert!!
+        assertEquals(CueType.ROLL_CALL, opening.result.type)
+        assertFalse(opening.result.personal)
+        assertEquals("老师开始点名了", CueTitles.of(opening.result.type, opening.result.reason))
+        assertEquals(CueEngine.AutoAi.Off, opening.autoAi)
+
+        val called = engine.onFinal("陈思远", 25_000L, s).alert!!
+        assertEquals(CueType.ROLL_CALL, called.result.type)
+        assertEquals("老师可能叫到你了", CueTitles.of(called.result.type, called.result.reason))
+        assertEquals(CueEngine.AutoAi.Off, called.autoAi)
+        // About the next student on the list.
+        assertNull(engine.onFinal("李明华怎么没来", 30_000L, s).alert)
+    }
+
+    @Test
+    fun oneRollCallIsAnnouncedOnce() {
+        val engine = CueEngine(null)
+        val s = settings()
+        assertNotNull(engine.onFinal("我们先点个名", 0L, s).alert)
+        assertNull(engine.onFinal("念到名字的同学答到", 20_000L, s).alert)
+        assertNotNull("a sign-in later in the lesson", engine.onFinal("大家签个到", 60_000L, s).alert)
+    }
+
+    @Test
     fun partialAlertNeedsTheSameEvidenceTwice() {
         val engine = CueEngine(null)
         val s = settings()
