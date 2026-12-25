@@ -226,6 +226,15 @@ class CueEngineTest {
     }
 
     @Test
+    fun aCallWithAMisheardNameIsNotPartOfTheAnnouncement() {
+        val engine = CueEngine(null)
+        val s = CueEngine.Settings.from(AppSettings(displayName = "张博文"))
+        assertNotNull(engine.onFinal("我们先点个名", 0L, s).alert)
+        // The recognizer wrote 将 for 张; the strong keyword still raises an alert.
+        assertNotNull(engine.onFinal("将博文你来回答", 10_000L, s).alert)
+    }
+
+    @Test
     fun partialAlertNeedsTheSameEvidenceTwice() {
         val engine = CueEngine(null)
         val s = settings()

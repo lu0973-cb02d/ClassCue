@@ -26,16 +26,20 @@ final class RollCallPhrases {
     private static final String READ_OUT = "(?<![概理信观纪悬想残留怀])念";
 
     /** 点 as a verb, not the end of 重点, 地点, 节点, 观点… */
-    private static final String POINT = "(?<![重热地观景特优缺难焦站起终网节结顶端拐交论弱疑要亮卖痛])点";
+    private static final String POINT = "(?<![重热地观景特优缺难焦站起终网节结顶端拐交论弱疑亮卖痛])点";
 
-    /** 点名 inside other words: 重点名词, 地点名称, 节点名字, 有点名气; and being named: 点名批评, 指名点姓. */
+    /**
+     * 点名 inside other words: 重点名词, 地点名称, 节点名字, 有点名气; and being named: 点名批评, 点名道姓. 要 is no
+     * reason to doubt it: "下面要点名了" is the most ordinary announcement there is.
+     */
     private static final Pattern ROLL_CALL_WORD = Pattern.compile(
-            POINT + INFIX + "(?:你们的?|大家的?|咱们的?)?名(?![词称额气义著校牌片言胜利次声堂目望不批道表通古])|(?:我|也|都|就|今天|现在|开始)要点名(?![词称])");
+            POINT + INFIX + "(?:你们的?|大家的?|咱们的?)?名(?![词称额气义著校牌片言胜利声堂目望古]|不副|批评|道姓|表扬|通报|次[数第])"
+                    + "|(?:这|下|本)节点名(?![称字是叫为])");
 
-    /** 标签到底, 签到底… */
-    private static final Pattern SIGN_IN_WORD = Pattern.compile("(?<![标书便竹抽])签" + INFIX + "到(?!记录|表|率|情况|数据|过|底|最|处)");
+    /** 标签到底, 签到底…; the list of who signed in is only talked about, the sheet is passed around. */
+    private static final Pattern SIGN_IN_WORD = Pattern.compile("(?<![标书便竹抽])签" + INFIX + "到(?!底|记录|率|数据)");
 
-    private static final Pattern ATTENDANCE_WORD = Pattern.compile("(?<![参思高中])考" + INFIX + "勤(?!奋|劳|快)");
+    private static final Pattern ATTENDANCE_WORD = Pattern.compile("(?<![参思高中])考" + INFIX + "勤(?!奋|劳)");
 
     /** 回答到这里, 解答到最后… */
     private static final Pattern ANSWER_PRESENT_WORD = Pattern.compile("(?<![回解问作抢应对])答(?:一声)?到(?!点子|位|这|那|底|最|第|一半|哪)");
@@ -49,6 +53,10 @@ final class RollCallPhrases {
     /** Statements about how attendance is graded mention the same words without starting anything. */
     private static final Pattern GRADING = Pattern.compile("平时分|平时成绩|总评|期末成绩|百分之");
     private static final Pattern STARTING_NOW = Pattern.compile("现在|开始|今天|先|下面|来了|抽查");
+
+    /** After 扫码, everything that people do with a code outside of a classroom. */
+    private static final String NOT_FOR_SHOPPING = "(?!支付|付|点|登录|关注|购|下单|枪|器|率|的|乘|坐|骑|结|技术|进站|出站|功能|系统|查|取|领|借|租"
+            + "|开|后|以后|之后|就[能可]|再[点付取买吃骑坐])";
 
     private static final Pattern OPENING = Pattern.compile(String.join("|",
             "把名(?:先|都)?点",
@@ -75,8 +83,8 @@ final class RollCallPhrases {
             "马上报数(?![据字值量学组列码目])|(?<![日汇上申周月海填预通晚情时公年季早财电])报(?:一下|个)?(?:数|学号)(?![据字值量学组列码目])|按(?:学号|名单|花名册)(?:顺序)?.{0,4}(?:报|念|点|叫|来啊|来哈)",
             // Sign-in through an app.
             "扫(?:一下|一扫|个|下)?(?:二维)?码.{0,6}(?:签|打卡|考勤)|(?:签到|打卡|考勤|雨课堂|学习通).{0,8}码",
-            "(?:大家|同学们|你们|手机|赶紧|快点?|抓紧|来).{0,6}扫(?:一下|一扫|个|下)?(?:二维)?码(?!支付|付|点|登录|关注|购|下单|枪|器|率|的|乘|坐|骑|结|技术|进站)",
-            "(?:^|现在|开始|请|先|都)扫(?:一下|个)?码(?:扫码|了|啊|吧|哈|哦)*$",
+            "(?:大家|同学们|你们|手机|赶紧|快点?|抓紧|来).{0,6}扫(?:一下|一扫|个|下)?(?:二维)?码" + NOT_FOR_SHOPPING,
+            "(?:^|现在|开始|请|先|都)扫(?:一下|个)?(?:二维)?码" + NOT_FOR_SHOPPING,
             "扫(?:一下|一扫|下)(?!.{0,8}(?:收款|付款|商家|商品|条形)).{0,8}码(?!支付|付|点|登录|关注)",
             "二维码.{0,6}(?:扫一下|扫一扫|赶紧扫|现在扫|快扫|扫了|投)|二维码(?:出来了|刷新了|在屏幕上|在大屏)",
             "(?:先|现在|赶紧|快点?)打(?:个|一下)?卡(?![点地景拍机墙这那])|都打(?:个|一下)卡",
@@ -113,15 +121,14 @@ final class RollCallPhrases {
     /** Built-in call cues that also occur across other words: 标签到底, 对应到, 其实到底, 存在吗, 下一位数. */
     private static final Map<String, Pattern> CUES_IN_OTHER_WORDS = Map.of(
             "点名", ROLL_CALL_WORD,
-            // Unlike an announcement, 签到表 is context enough: "把签到表传下去每个人写一下".
-            "签到", Pattern.compile("(?<![标书便竹抽])签到(?!底)"),
+            "签到", SIGN_IN_WORD,
             "考勤", ATTENDANCE_WORD,
             "答到", ANSWER_PRESENT_WORD,
             "应到", Pattern.compile("(?<![对响反感相供回适])应到(?!底)"),
             "实到", Pattern.compile("(?<![落现其切真确诚事])实到(?!底|处)"),
             "报到", Pattern.compile("(?<![汇情通播])报到(?!底)"),
             "在吗", Pattern.compile("(?<![存现实内])在吗"),
-            "下一位", Pattern.compile("下一位(?![数二小整])"));
+            "下一位", Pattern.compile("下一位(?!数|二进制|小数|整数)"));
 
     private RollCallPhrases() {}
 

@@ -154,6 +154,16 @@ class CueClassifierTest {
     }
 
     @Test
+    fun askingWhereTheStudentIsCountsAsBeingCalled() {
+        listOf("思远为什么没来", "班长生病了吗", "思远是不是请假了", "下一位思远怎么没来", "沉思源人呢", "陈思远怎么不在啊").forEach {
+            val result = CueClassifier.classify(it, chen, sounds)
+            assertEquals(it, CueType.ROLL_CALL, result.type)
+            assertTrue(it, result.personal)
+        }
+        assertFalse(CueClassifier.classify("李明华为什么没来", chen, sounds).personal)
+    }
+
+    @Test
     fun speakingToTheStudentCounts() {
         listOf(
             "沉思源你别睡了起来清醒一下", "有请我们的沉思源同学", "班长你过来一下", "思远啊你昨天那个程序跑通了没有",

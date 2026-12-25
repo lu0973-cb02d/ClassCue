@@ -2,6 +2,7 @@ package com.classcue.kexing.engine
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -19,7 +20,13 @@ class UpdateCheckerTest {
     }
 
     @Test
-    fun theVersionIsTakenFromTheTag() {
-        assertEquals("0.3.3", UpdateChecker.versionOf("""{"tag_name":"v0.3.3","name":"课醒 0.3.3","assets":[]}"""))
+    fun theVersionIsTakenFromTheRedirect() {
+        assertEquals("0.3.3", UpdateChecker.versionIn("https://github.com/lu0973-cb02d/ClassCue/releases/tag/v0.3.3"))
+        assertEquals("1.0", UpdateChecker.versionIn("https://github.com/lu0973-cb02d/ClassCue/releases/tag/1.0"))
+        // Without a release GitHub leads to the empty list, and a portal to its own page.
+        assertNull(UpdateChecker.versionIn("https://github.com/lu0973-cb02d/ClassCue/releases"))
+        assertNull(UpdateChecker.versionIn("https://portal.example.edu/login"))
+        assertNull(UpdateChecker.versionIn("https://github.com/lu0973-cb02d/ClassCue/releases/tag/latest"))
+        assertNull(UpdateChecker.versionIn(null))
     }
 }

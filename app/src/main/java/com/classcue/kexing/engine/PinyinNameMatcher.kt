@@ -59,7 +59,8 @@ class PinyinNameMatcher(
         return -1
     }
 
-    override fun isWord(text: String, start: Int, end: Int): Boolean =
+    /** Whether the characters from [start] to [end] are, or belong to, one everyday word: 移民, 寺院. */
+    private fun isWord(text: String, start: Int, end: Int): Boolean =
         bounds(text)?.none { it > start && it < end } ?: false
 
     override fun withoutRepeats(text: String): String = text.filterIndexed { i, c ->
@@ -83,8 +84,9 @@ class PinyinNameMatcher(
             // 城市远 is 陈思远 only for someone who says chen for cheng and si for shi, and 城市 is a word.
             return same || inner.size == name.length - 1
         }
-        return same && (start until end).none { text[it] in FUNCTION_WORDS } &&
-            (end >= text.length || text[end] !in AFTER_ORDINARY_WORDS)
+        // A character that the name itself has is no sign against it: 可心 for 可欣, but not 加起 for 佳琪.
+        return same && name.indices.none { text[start + it] in FUNCTION_WORDS && text[start + it] != name[it] } &&
+            (end >= text.length || text[end] !in AFTER_ORDINARY_WORDS || text.startsWith("过来", end))
     }
 
     private fun bounds(text: String): List<Int>? = runCatching { wordBounds(text) }.getOrNull()

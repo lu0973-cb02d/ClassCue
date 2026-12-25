@@ -110,7 +110,7 @@ class PinyinNameMatcherTest {
         // Everyday words with the sound of a given name.
         listOf(
             "王佳琪" to "假期你们打算干什么", "王佳琪" to "假期同学们注意安全", "孙一鸣" to "就是移民", "黄志强" to "然后是自强",
-            "陈思远" to "那就是寺院"
+            "陈思远" to "那就是寺院", "刘佳琪" to "好加起来", "王嘉怡" to "然后加一", "王嘉怡" to "二加一你就得到三", "王佳豪" to "加号", "陈思远" to "四元"
         ).forEach { (name, heard) -> assertFalse("$name / $heard", called(name, heard)) }
         assertFalse("to everybody", called("李想", "理想你们觉得重要吗"))
         assertTrue("one group", called("李想", "理想你们组准备好了吗"))

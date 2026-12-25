@@ -2,17 +2,19 @@ package com.classcue.kexing.engine
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.UnknownHostException
 
-/** Asks GitHub for the newest release, only when the student taps the button. Nothing is sent along. */
+/** Looks up the newest release on GitHub, only when the student taps the button. Nothing is sent along. */
 object UpdateChecker {
+    /**
+     * Redirects to the newest release, such as ".../releases/tag/v0.3.3". The API knows more, but it
+     * answers only 60 requests an hour per address, and a whole campus often shares one.
+     */
     const val DOWNLOAD_PAGE = "https://github.com/lu0973-cb02d/ClassCue/releases/latest"
-    private const val LATEST_RELEASE = "https://api.github.com/repos/lu0973-cb02d/ClassCue/releases/latest"
     private const val TIMEOUT_MS = 10_000
 
     sealed interface Result {
@@ -23,38 +25,40 @@ object UpdateChecker {
 
     suspend fun check(current: String): Result = withContext(Dispatchers.IO) {
         try {
-            val latest = versionOf(fetch())
-            if (isNewer(latest, current)) Result.Newer(latest) else Result.UpToDate
+            val latest = versionIn(redirectOf(DOWNLOAD_PAGE))
+            when {
+                latest == null -> Result.Failed("GitHub 没有给出版本号，请稍后再试")
+                isNewer(latest, current) -> Result.Newer(latest)
+                else -> Result.UpToDate
+            }
         } catch (_: UnknownHostException) {
             Result.Failed("没有网络")
         } catch (_: SocketTimeoutException) {
             Result.Failed("连接 GitHub 超时")
-        } catch (error: IOException) {
-            Result.Failed(error.message?.takeIf { it.startsWith("GitHub") } ?: "连不上 GitHub")
-        } catch (_: Exception) {
-            Result.Failed("GitHub 返回的内容看不懂")
+        } catch (_: IOException) {
+            Result.Failed("连不上 GitHub")
         }
     }
 
-    private fun fetch(): String {
-        val connection = URL(LATEST_RELEASE).openConnection() as HttpURLConnection
+    /** Where [url] leads, without going there; null when it is not a redirect. */
+    private fun redirectOf(url: String): String? {
+        val connection = URL(url).openConnection() as HttpURLConnection
         try {
+            connection.requestMethod = "HEAD"
+            connection.instanceFollowRedirects = false
             connection.connectTimeout = TIMEOUT_MS
             connection.readTimeout = TIMEOUT_MS
-            connection.setRequestProperty("Accept", "application/vnd.github+json")
             connection.setRequestProperty("User-Agent", "ClassCue")
-            val code = connection.responseCode
-            // Unauthenticated requests are limited per address, and a campus shares one.
-            if (code == 403 || code == 429) throw IOException("GitHub 暂时限制了查询")
-            if (code !in 200..299) throw IOException("GitHub 返回 $code")
-            return connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            // Reading the status first makes connection errors surface as exceptions.
+            return if (connection.responseCode in 300..399) connection.getHeaderField("Location") else null
         } finally {
             connection.disconnect()
         }
     }
 
-    /** "0.3.3" from the JSON of a release tagged "v0.3.3". */
-    internal fun versionOf(release: String): String = JSONObject(release).getString("tag_name").trim().removePrefix("v")
+    /** "0.3.3" from ".../releases/tag/v0.3.3"; null when there is no release to point to. */
+    internal fun versionIn(location: String?): String? =
+        location?.substringAfter("/releases/tag/", "")?.removePrefix("v")?.takeIf { it.firstOrNull()?.isDigit() == true }
 
     internal fun isNewer(latest: String, current: String): Boolean {
         val a = numbers(latest)

@@ -230,7 +230,9 @@ class CueEngine(private val nameSounds: CueClassifier.NameSoundMatcher?) {
             abs(key.length - lastAlertKey.length) <= SAME_WORDS_SLACK
     }
 
-    private fun opensRollCall(result: CueResult): Boolean = result.type == CueType.ROLL_CALL && !result.personal
+    /** Not any roll call without the student's name: "将博文你来回答" may be the student, badly misheard. */
+    private fun opensRollCall(result: CueResult): Boolean =
+        result.type == CueType.ROLL_CALL && result.reason.startsWith(CueClassifier.REASON_ROLL_CALL_OPENING)
 
     /** A name right after a question to the class is the teacher asking this student. */
     private fun upgradeRollCall(result: CueResult, text: String, now: Long): CueResult {

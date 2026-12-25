@@ -33,11 +33,6 @@ public final class CueClassifier {
             return -1;
         }
 
-        /** Whether the characters from [start] to [end] are, or belong to, one everyday word: 假期, 寺院. */
-        default boolean isWord(String text, int start, int end) {
-            return false;
-        }
-
         /** [text] without characters that only repeat the sound before them: 孙文文杰 for 孙文杰. */
         default String withoutRepeats(String text) {
             return text;
@@ -134,7 +129,10 @@ public final class CueClassifier {
     private static CueResult personal(
             String text, ClassifierConfig config, Identity identity, boolean callContext, boolean customContext
     ) {
-        boolean asks = !RollCallPhrases.aboutAttendance(text) && (asksSomething(text)
+        // "思远为什么没来": the roll call has reached this student, who has nothing to answer but to say so.
+        boolean attendance = RollCallPhrases.aboutAttendance(text);
+        callContext |= attendance;
+        boolean asks = !attendance && (asksSomething(text)
                 || (addressesOne(text) && containsAny(text, ClassroomCueLexicon.TOPIC_NOUNS)));
         // "什么是理想气体" is not a question to 李想. Being called makes the difference.
         boolean question = asks && (!identity.source.ambiguous() || identity.called() || callContext);
@@ -218,7 +216,7 @@ public final class CueClassifier {
         boolean callContext = RollCallPhrases.opensRollCall(text) || RollCallPhrases.containsCallCue(text);
         Identity identity = matchIdentity(text, config, callContext, sounds);
         if (identity == null) return false;
-        return !identity.source.ambiguous() || identity.called() || callContext;
+        return !identity.source.ambiguous() || identity.called() || callContext || RollCallPhrases.aboutAttendance(text);
     }
 
     /** The strongest way this sentence names the student, or null. */
@@ -315,8 +313,8 @@ public final class CueClassifier {
     /**
      * Teachers call 陈思远 just 思远, and a recognizer sometimes drops the surname. The student need not
      * enter that as a form of address, but it only counts when somebody is being called, 春晓 is a poem
-     * as well, and when it is not the end of another student's name. An ordinary word that only sounds
-     * the same never counts: 假期 is not 佳琪.
+     * as well, and when it is not the end of another student's name. What only sounds the same has to
+     * look like a name: neither 假期 nor 加起 in 加起来 is 佳琪.
      */
     private static Identity givenName(String text, String name, NameSoundMatcher sounds, boolean asks) {
         if (name.length() <= GIVEN_NAME_LENGTH || name.length() > GIVEN_NAME_LENGTH + 2) return null;
@@ -326,7 +324,7 @@ public final class CueClassifier {
             int end = at + given.length();
             boolean certain = sounds.readsAsName(text, given, at);
             boolean spelled = text.startsWith(given, at);
-            if (!spelled && sounds.isWord(text, at, end)) continue;
+            if (!certain && !spelled) continue;
             NameCall.Kind call = NameCall.of(text, at, end, certain, asks);
             if (call == NameCall.Kind.MENTIONED || !NameCall.startsClause(text, at)) continue;
             IdentitySource source = certain ? IdentitySource.SPOKEN_ALIAS : IdentitySource.WORDLIKE_ALIAS;
