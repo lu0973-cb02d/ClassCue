@@ -176,6 +176,11 @@ class CueEngineTest {
         assertEquals(CueType.DIRECT_QUESTION, question?.result?.type)
         assertTrue(question?.autoAi is CueEngine.AutoAi.Send)
 
+        // Illness and lateness may well be what the lesson is about.
+        val medicine = CueEngine(null)
+        medicine.onFinal("陈思远", 0L, s)
+        assertEquals(CueType.DIRECT_QUESTION, medicine.onFinal("人为什么会生病", 4_000L, s).alert?.result?.type)
+
         // The other way round: first the question, then the name.
         val other = CueEngine(null)
         other.onFinal("下面点名", 0L, s)
@@ -188,6 +193,7 @@ class CueEngineTest {
         before.onFinal("好先点名", 5_000L, s)
         assertEquals(CueType.ROLL_CALL, before.onFinal("陈思远", 9_000L, s).alert?.result?.type)
         before.onFinal("李明华怎么没来", 12_000L, s)
+        before.onFinal("王浩然怎么不在啊", 26_000L, s)
         assertEquals(CueType.ROLL_CALL, before.onFinal("陈思远来了没有", 30_000L, s).alert?.result?.type)
     }
 

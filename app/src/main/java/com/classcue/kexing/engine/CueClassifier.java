@@ -310,7 +310,8 @@ public final class CueClassifier {
     /**
      * Teachers call 陈思远 just 思远, and a recognizer sometimes drops the surname. The student need not
      * enter that as a form of address, but it only counts when somebody is being called, 春晓 is a poem
-     * as well, and when it is not the end of another student's name.
+     * as well, and when it is not the end of another student's name. An ordinary word that only sounds
+     * the same never counts: 假期 is not 佳琪.
      */
     private static Identity givenName(String text, String name, NameSoundMatcher sounds, boolean asks) {
         if (name.length() <= GIVEN_NAME_LENGTH || name.length() > GIVEN_NAME_LENGTH + 2) return null;
@@ -319,10 +320,12 @@ public final class CueClassifier {
         for (int at = sounds.indexOf(text, given, 0); at >= 0; at = sounds.indexOf(text, given, at + 1)) {
             int end = at + given.length();
             boolean certain = sounds.readsAsName(text, given, at);
+            boolean spelled = text.startsWith(given, at);
+            if (!certain && !spelled) continue;
             NameCall.Kind call = NameCall.of(text, at, end, certain, asks);
             if (call == NameCall.Kind.MENTIONED || !NameCall.startsClause(text, at)) continue;
             IdentitySource source = certain ? IdentitySource.SPOKEN_ALIAS : IdentitySource.WORDLIKE_ALIAS;
-            best = stronger(best, new Identity(source, call, text.startsWith(given, at)));
+            best = stronger(best, new Identity(source, call, spelled));
         }
         return best;
     }

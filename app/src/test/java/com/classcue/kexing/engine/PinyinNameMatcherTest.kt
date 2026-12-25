@@ -85,13 +85,13 @@ class PinyinNameMatcherTest {
             // Another reading of the character: 还 is huan, 薄 is bo, 没 is mo.
             "黄雨桐" to "还与同", "罗文博" to "螺纹薄", "高子墨" to "高职没",
             // The surname was misheard.
-            "周梓轩" to "张子萱", "孙一鸣" to "三一名", "马思琪" to "那思琪",
+            "周梓轩" to "张子萱", "马思琪" to "那思琪",
             // Read out slowly: one syllable twice. Or without the surname.
             "孙文杰" to "孙文文杰", "周雅婷" to "州衙雅婷", "朱梓睿" to "珠子子睿", "黄志强" to "纸强"
         ).forEach { (name, heard) -> assertTrue("$name / $heard", called(name, heard)) }
         assertTrue(called("周梓轩", "嗯下一个张子萱来了没有"))
         // Other people, and lecture words that only end like the name.
-        listOf("陈思远" to "王浩然", "孙一鸣" to "第一名", "周梓轩" to "李子轩", "马思琪" to "王思琪").forEach { (name, heard) ->
+        listOf("陈思远" to "王浩然", "孙一鸣" to "第一名", "孙一鸣" to "三一名", "周梓轩" to "李子轩", "马思琪" to "王思琪").forEach { (name, heard) ->
             assertFalse("$name / $heard", called(name, heard))
         }
         assertFalse(called("周梓轩", "张子萱上次作业写得很好"))
@@ -102,7 +102,15 @@ class PinyinNameMatcherTest {
         listOf("王思远", "王思远你来回答一下", "下一个李思远", "请王思远同学上来").forEach {
             assertFalse("another student: $it", called("陈思远", it))
         }
+        assertTrue(called("张春晓", "春晓你来说一下"))
         assertFalse(called("张春晓", "春晓这首诗表达了什么样的感情"))
+        // Everyday words with the sound of a given name.
+        listOf(
+            "王佳琪" to "假期你们打算干什么", "王佳琪" to "假期同学们注意安全", "孙一鸣" to "就是移民", "黄志强" to "然后是自强",
+            "陈思远" to "那就是寺院"
+        ).forEach { (name, heard) -> assertFalse("$name / $heard", called(name, heard)) }
+        assertFalse("to everybody", called("李想", "理想你们觉得重要吗"))
+        assertTrue("one group", called("李想", "理想你们组准备好了吗"))
         assertFalse(called("陈思远", "思远昨天给我发了邮件"))
     }
 

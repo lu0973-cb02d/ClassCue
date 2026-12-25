@@ -30,7 +30,7 @@ class RollCallPhrasesTest {
     fun announcementsInOtherWordsAre() {
         listOf(
             "我要点名了", "今天有点名啊", "手机拿出来扫一下屏幕上这个码", "二维码出来了扫一下扫一下", "雨课堂那个码扫一下快快快", "来大家扫个码",
-            "现在打卡", "大家都打个卡", "我数一下人数", "把人数一下", "先查一下人", "咱们报个数", "人都来没来", "到底来了几个喊到的吱一声", "抽查人数", "还缺几个人"
+            "现在打卡", "大家都打个卡", "我数一下人数", "把人数一下", "先查一下人", "咱们报个数", "人都来没来", "扫码啊", "开始扫码", "请扫码", "现在扫码", "扫码扫码", "检查一下人数", "马上报数", "到底来了几个喊到的吱一声", "抽查人数", "还缺几个人"
         ).forEach { assertTrue(it, CueClassifier.opensRollCall(it)) }
     }
 
@@ -47,8 +47,13 @@ class RollCallPhrasesTest {
 
     @Test
     fun talkAboutWhoIsThereAsksForNoAnswer() {
-        listOf("李明华怎么没来", "请假了吗", "陈思远来了没有", "哪位是赵磊", "他人呢").forEach { assertTrue(it, CueClassifier.aboutAttendance(it)) }
-        listOf("为什么这里选C", "这个问题为什么没来得及讨论清楚呢", "利率为什么一直没到预期的水平").forEach {
+        listOf(
+            "李明华怎么没来", "请假了吗", "陈思远来了没有", "哪位是赵磊", "他人呢", "王浩然怎么不在啊", "李娜在不在", "为什么没来", "又迟到了"
+        ).forEach { assertTrue(it, CueClassifier.aboutAttendance(it)) }
+        listOf(
+            "为什么这里选C", "这个问题为什么没来得及讨论清楚呢", "利率为什么一直没到预期的水平", "陈思远细菌为什么让人生病",
+            "人为什么会生病", "这个解在不在定义域内", "早退算不算旷课呢"
+        ).forEach {
             assertFalse(it, CueClassifier.aboutAttendance(it))
         }
     }
