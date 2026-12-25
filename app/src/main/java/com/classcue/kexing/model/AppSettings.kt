@@ -19,12 +19,23 @@ data class AiProfile(
     val enabled: Boolean = true,
     val timeoutSeconds: Int = if (tier == AiTier.FAST) 10 else 35
 ) {
+    /** Calls to DeepSeek's own API, not to another provider of its models. */
+    val isDeepSeek: Boolean
+        get() = baseUrl.trim().substringAfter("://").substringBefore('/').equals("api.deepseek.com", ignoreCase = true)
+
+    /** DeepSeek discontinued these two names on 2026-07-24; both are modes of deepseek-flash now. */
+    fun withCurrentModel(): AiProfile =
+        if (isDeepSeek && model.trim() in setOf("deepseek-chat", "deepseek-reasoner")) copy(model = DEEPSEEK_MODEL) else this
+
     companion object {
+        const val DEEPSEEK_MODEL = "deepseek-flash"
+
+
         fun defaultFast() = AiProfile(
             id = "default_fast",
             tier = AiTier.FAST,
             baseUrl = "https://api.deepseek.com",
-            model = "deepseek-chat",
+            model = DEEPSEEK_MODEL,
             timeoutSeconds = 10
         )
     }

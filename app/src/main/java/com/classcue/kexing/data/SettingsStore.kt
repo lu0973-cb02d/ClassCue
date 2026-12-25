@@ -85,10 +85,10 @@ class SettingsStore(context: Context) {
             listOf(
                 AiProfile.defaultFast().copy(
                     baseUrl = prefs.getString("ai_base_url", "https://api.deepseek.com").orEmpty(),
-                    model = prefs.getString("ai_model", "deepseek-chat").orEmpty()
+                    model = prefs.getString("ai_model", AiProfile.DEEPSEEK_MODEL).orEmpty()
                 )
             )
-        },
+        }.map { it.withCurrentModel() },
         aiSystemPrompt = prefs.getString("ai_prompt", AppSettings.DEFAULT_PROMPT).orEmpty(),
         eventCooldownSeconds = prefs.getInt("cooldown", 15).coerceIn(5, 120),
         contextBeforeSeconds = prefs.getInt("context_before", 60).coerceIn(30, 120),

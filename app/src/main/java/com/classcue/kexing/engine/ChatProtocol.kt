@@ -10,6 +10,21 @@ object ChatProtocol {
     /** Upper bounds, not targets: the prompt asks for short answers; reasoning models need headroom. */
     fun maxTokens(tier: AiTier): Int = if (tier == AiTier.FAST) 1_024 else 2_048
 
+    /** DeepSeek thinks before it answers unless told not to, and the thinking uses up tokens, too. */
+    private const val DEEPSEEK_THINKING_TOKENS = 8_192
+
+    /** "/v1", "/api/v3", "/paas/v4" or "/v1beta/openai": the address already says which version. */
+    private val VERSION_IN_PATH = Regex("/v\\d+(?:(?:alpha|beta)\\d*)?(?=/|$)")
+
+    fun endpoint(base: String): String {
+        val clean = base.trim().trimEnd('/')
+        return when {
+            clean.endsWith("/chat/completions") -> clean
+            VERSION_IN_PATH.containsMatchIn(clean.substringAfter("://")) -> "$clean/chat/completions"
+            else -> "$clean/v1/chat/completions"
+        }
+    }
+
     fun requestBody(
         profile: AiProfile,
         systemPrompt: String,
@@ -20,10 +35,13 @@ object ChatProtocol {
     ): String = JSONObject()
         .put("model", profile.model.trim())
         .apply {
+            val thinks = profile.isDeepSeek && profile.tier == AiTier.STRONG
             if (includeSamplingLimits) {
                 put("temperature", 0.2)
-                put("max_tokens", maxTokens(profile.tier))
+                put("max_tokens", if (thinks) DEEPSEEK_THINKING_TOKENS else maxTokens(profile.tier))
             }
+            // The fast tier has ten seconds, which thinking alone would take.
+            if (profile.isDeepSeek && !thinks) put("thinking", JSONObject().put("type", "disabled"))
             if (stream) put("stream", true)
         }
         .put(
