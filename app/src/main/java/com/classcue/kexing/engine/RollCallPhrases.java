@@ -52,7 +52,7 @@ final class RollCallPhrases {
 
     /** Statements about how attendance is graded mention the same words without starting anything. */
     private static final Pattern GRADING = Pattern.compile("平时分|平时成绩|总评|期末成绩|百分之");
-    private static final Pattern STARTING_NOW = Pattern.compile("现在|开始|今天|先|下面|来了|抽查");
+    private static final Pattern STARTING_NOW = Pattern.compile("现在|开始|今天|先|下面|来了|抽查|[查记做打]考勤|考勤[了啊]");
 
     /** After 扫码, everything that people do with a code outside of a classroom. */
     private static final String NOT_FOR_SHOPPING = "(?!支付|付|点|登录|关注|购|下单|枪|器|率|的|乘|坐|骑|结|技术|进站|出站|功能|系统|查|取|领|借|租"
@@ -104,7 +104,8 @@ final class RollCallPhrases {
             "(?:靠[窗门墙]|戴眼镜|穿[^，]{1,5}衣服).{0,6}(?:同学|男生|女生|那个|那位|你)",
             "^(?:对|好|来|嗯|你)*就(?:是)?你(?:了|吧|来|说|上|别|啊|$)",
             "派(?:一)?个?代表(?:上来|上台|说|讲|回答|发言|汇报|展示|来|起来)|(?:每组|小组|这组|哪组|一组)派(?:一)?个?代表",
-            "学号(?:尾数|最后).{0,8}(?:站|起来|回答|来)"
+            "学号(?:尾数|最后).{0,8}(?:站|起来|回答|来)",
+            "抽签到(?:哪|谁|你|的(?:同学|人|上|来)|.{0,2}[组号位])"
     ));
 
     private static final String THE_END = "(?:了|吗|呢|啊|吧|呀|哈|$)";

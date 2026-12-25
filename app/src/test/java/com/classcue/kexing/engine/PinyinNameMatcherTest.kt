@@ -123,7 +123,7 @@ class PinyinNameMatcherTest {
             assertTrue("$text / $name", at >= 0)
             matcher.readsAsName(text, name, at)
         }
-        listOf("沉思远" to "陈思远", "最后一个沉四元" to "陈思远", "程斯源" to "陈思远", "章伟你来" to "张伟", "沉晨签了没" to "陈晨").forEach { (text, name) ->
+        listOf("陈思原有没有问题" to "陈思远", "沉思远" to "陈思远", "最后一个沉四元" to "陈思远", "程斯源" to "陈思远", "章伟你来" to "张伟", "沉晨签了没" to "陈晨").forEach { (text, name) ->
             assertTrue(text, reads(text, name))
         }
         listOf(

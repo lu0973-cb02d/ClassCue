@@ -171,6 +171,18 @@ class CueClassifierTest {
         ).forEach { assertTrue(it, CueClassifier.classify(it, chen, sounds).personal) }
     }
 
+    /** Also at the least sensitive setting, as before. */
+    @Test
+    fun wantingToHearTheStudentIsAQuestion() {
+        val strict = ClassifierConfig("陈思远", "", emptyList(), emptyList(), 1, true, true, true)
+        listOf("这题让陈思远讲讲他的思路", "这个问题我想听听陈思远的看法", "由陈思远来说一下", "陈思远你的思路呢").forEach {
+            assertEquals(it, CueType.DIRECT_QUESTION, CueClassifier.classify(it, strict, sounds).type)
+        }
+        assertFalse(CueClassifier.classify("陈思远上次的方法很好", strict, sounds).shouldAlert())
+        val li = ClassifierConfig("李想", "", emptyList(), emptyList(), 3, true, true, true)
+        assertFalse(CueClassifier.classify("让理想照进现实", li, sounds).shouldAlert())
+    }
+
     @Test
     fun aWordThatOnlySoundsLikeTheNameStaysQuiet() {
         val li = config(name = "李想", keywords = emptyList(), aliases = emptyList())
@@ -185,6 +197,9 @@ class CueClassifierTest {
     @Test
     fun anAliasInPassingStaysQuiet() {
         assertFalse(CueClassifier.classify("课件我会让班长发到群里", chen, sounds).shouldAlert())
+        assertFalse(CueClassifier.classify("思源这个词出自饮水思源", chen, sounds).shouldAlert())
+        // Told what to do without 你.
+        listOf("思源读一下", "思源翻译一下第二句", "思远背一下").forEach { assertTrue(it, CueClassifier.classify(it, chen, sounds).shouldAlert()) }
     }
 
     /** Not only no roll call: no alert at all. */

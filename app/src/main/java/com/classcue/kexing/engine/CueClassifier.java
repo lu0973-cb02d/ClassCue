@@ -132,8 +132,9 @@ public final class CueClassifier {
         // "思远为什么没来": the roll call has reached this student, who has nothing to answer but to say so.
         boolean attendance = RollCallPhrases.aboutAttendance(text);
         callContext |= attendance;
-        boolean asks = !attendance && (asksSomething(text)
-                || (addressesOne(text) && containsAny(text, ClassroomCueLexicon.TOPIC_NOUNS)));
+        // "我想听听陈思远的看法" wants an answer, "陈思远上次的方法很好" does not.
+        boolean asks = !attendance && (asksSomething(text) || ((addressesOne(text) || identity.called())
+                && containsAny(text, ClassroomCueLexicon.TOPIC_NOUNS)));
         // "什么是理想气体" is not a question to 李想. Being called makes the difference.
         boolean question = asks && (!identity.source.ambiguous() || identity.called() || callContext);
 
@@ -266,7 +267,11 @@ public final class CueClassifier {
         }
         Identity best = null;
         for (int at = text.indexOf(token); at >= 0; at = text.indexOf(token, at + 1)) {
-            best = stronger(best, new Identity(source, NameCall.of(text, at, at + token.length(), true, asks), true));
+            NameCall.Kind call = NameCall.of(text, at, at + token.length(), true, asks);
+            if (source == IdentitySource.EXACT_NAME && NameCall.introduced(text, at) && call == NameCall.Kind.MENTIONED) {
+                call = NameCall.Kind.ADDRESSED;
+            }
+            best = stronger(best, new Identity(source, call, true));
         }
         return best;
     }

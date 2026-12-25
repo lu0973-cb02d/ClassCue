@@ -79,11 +79,13 @@ class PinyinNameMatcher(
         val bounds = bounds(text) ?: return same && name.length >= 3
         // 理想 is a word; 网经 in 网经常断 is cut out of another one.
         val inner = bounds.filter { it > start && it < end }
-        if (inner.isEmpty() || start !in bounds || end !in bounds) return false
+        val apart = start in bounds && end in bounds
         if (name.length >= 3) {
+            // The same three syllables count wherever the words are cut: 陈思原 in 陈思原有没有问题. But
             // 城市远 is 陈思远 only for someone who says chen for cheng and si for shi, and 城市 is a word.
-            return same || inner.size == name.length - 1
+            return if (same) inner.isNotEmpty() else apart && inner.size == name.length - 1
         }
+        if (inner.isEmpty() || !apart) return false
         // A character that the name itself has is no sign against it: 可心 for 可欣, but not 加起 for 佳琪.
         return same && name.indices.none { text[start + it] in FUNCTION_WORDS && text[start + it] != name[it] } &&
             (end >= text.length || text[end] !in AFTER_ORDINARY_WORDS || text.startsWith("过来", end))

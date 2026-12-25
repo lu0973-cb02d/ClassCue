@@ -39,7 +39,7 @@ final class NameCall {
     private static final String[] ADDRESS_AFTER = {
             "你", "同学", "人呢", "别光", "别睡", "别说", "别讲", "别玩", "别低", "别跟", "别看", "别走", "别笑", "别聊",
             "上来", "起来", "站起来", "过来", "坐下", "坐好", "醒", "手机", "把手机", "回答", "说一", "说说", "说下", "讲一", "讲讲", "讲下",
-            "谈谈", "谈一", "来说", "来讲", "来回答", "来答", "来做", "来写", "来画", "来念", "来读", "来试", "来算", "来分析", "来解释",
+            "谈谈", "谈一", "读一", "读下", "念一", "背一", "背下", "算一", "写一", "画一", "做一", "翻译", "解释一", "分析一", "总结一", "证明一", "来说", "来讲", "来回答", "来答", "来做", "来写", "来画", "来念", "来读", "来试", "来算", "来分析", "来解释",
             "来把", "来一下", "来找", "来上", "觉得", "认为", "怎么看", "请假", "今天请假", "今天没来", "又没来", "没来", "没到", "到没到",
             "到了没", "到了吗", "来没来", "来了没", "来了吗", "在不在", "在吗", "下课以后", "下课来", "下课到", "上次问", "上次说", "上次讲",
             "把这", "帮我", "帮忙", "接着说", "接着讲", "接着念", "这道题", "这个问题", "这一步", "这题", "你们",
@@ -55,6 +55,9 @@ final class NameCall {
             "名单", "名单啊", "叫一个吧", "叫一个吧嗯", "怎么没人应", "怎么没人应啊", "那就", "请", "后头那个", "后面那个是不是", "后头那个是不是",
             "后排那个是不是", "前面那个是不是"
     };
+
+    /** "让陈思远讲讲他的思路". Only for a full name: "让班长发到群里" and "让理想照进现实" call nobody. */
+    private static final String[] INTRODUCING = {"让", "听听", "听一下", "听一听", "由"};
 
     /** Said to the student who just answered; a name that ends the sentence is the next on the list. */
     private static final String[] PREVIOUS_ANSWERED = {
@@ -98,6 +101,11 @@ final class NameCall {
             return Kind.ADDRESSED;
         }
         return Kind.MENTIONED;
+    }
+
+    /** Whether the teacher announces what the person named from [start] is to do. */
+    static boolean introduced(String text, int start) {
+        return endsWithAny(text.substring(0, start), INTRODUCING);
     }
 
     /**
