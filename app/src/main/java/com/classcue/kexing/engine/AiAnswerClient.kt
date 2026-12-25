@@ -3,10 +3,14 @@ package com.classcue.kexing.engine
 import com.classcue.kexing.model.AiProfile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
 class AiAnswerClient {
+    /** The provider answered with an error. [body] may repeat parts of the request; see [AiFailure]. */
+    class HttpError(val code: Int, val body: String) : IOException("HTTP $code")
+
     private class SamplingLimitsRejected : Exception()
 
     /**
@@ -36,7 +40,7 @@ class AiAnswerClient {
     }
 
     private fun post(profile: AiProfile, apiKey: String, body: String, onPartial: ((String) -> Unit)?): String {
-        val connection = URL(endpoint(profile.baseUrl)).openConnection() as HttpURLConnection
+        val connection = URL(ChatProtocol.endpoint(profile.baseUrl)).openConnection() as HttpURLConnection
         try {
             connection.requestMethod = "POST"
             connection.connectTimeout = minOf(profile.timeoutSeconds * 1_000, 12_000)
@@ -50,7 +54,7 @@ class AiAnswerClient {
             if (code !in 200..299) {
                 val raw = connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
                 if (ChatProtocol.rejectsSamplingLimits(code, raw)) throw SamplingLimitsRejected()
-                throw IllegalStateException("AI 接口返回 $code：${raw.take(180)}")
+                throw HttpError(code, raw)
             }
             val isStream = connection.contentType.orEmpty().contains("text/event-stream", ignoreCase = true)
             val answer = if (isStream) {
@@ -75,12 +79,5 @@ class AiAnswerClient {
         } finally {
             connection.disconnect()
         }
-    }
-
-    private fun endpoint(base: String): String {
-        val clean = base.trim().trimEnd('/')
-        return if (clean.endsWith("/chat/completions")) clean
-        else if (clean.endsWith("/v1")) "$clean/chat/completions"
-        else "$clean/v1/chat/completions"
     }
 }

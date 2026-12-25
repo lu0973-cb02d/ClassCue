@@ -52,7 +52,6 @@ class ListenService : Service() {
     private var sessionCourseName = ""
     @Volatile private var lastLevelUpdateAt = 0L
     @Volatile private var lastDiagnosticsUpdateAt = 0L
-    @Volatile private var latestCueEventId = 0L
     private val captureHealth = CaptureHealthMonitor()
     private var captureHealthJob: Job? = null
     @Volatile private var storageLevel = StorageGuard.Level.OK
@@ -77,8 +76,6 @@ class ListenService : Service() {
     private val sessionTranscripts = AtomicInteger(0)
     private val sessionAlerts = AtomicInteger(0)
     private val answeredEvents: MutableSet<Long> = ConcurrentHashMap.newKeySet()
-    private val aiAnswers = ConcurrentHashMap<Long, ConcurrentHashMap<String, ModelAnswer>>()
-    private val aiGenerations = ConcurrentHashMap<Long, AtomicInteger>()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -828,115 +825,121 @@ class ListenService : Service() {
     ) {
         val generation = aiGenerations.computeIfAbsent(eventId) { AtomicInteger(0) }.incrementAndGet()
         aiAnswers.remove(eventId)
-        val configured = settings.aiProfiles
-            .filter { profile ->
-                profile.enabled && profile.baseUrl.isNotBlank() && profile.model.isNotBlank() &&
-                    (selectedProfileIds.isNullOrEmpty() || profile.id in selectedProfileIds)
-            }
-            .mapNotNull { profile ->
-                ClassCueApplication.secretStore.getApiKey(profile.id)
-                    .takeIf { it.isNotBlank() }
-                    ?.let { keyValue -> profile to keyValue }
-            }
+        val previous = if (manualQuestion == null) null else ClassCueApplication.historyStore.getEvent(eventId)?.answer
+        val wanted = settings.aiProfiles.filter { profile ->
+            profile.enabled && profile.baseUrl.isNotBlank() && profile.model.isNotBlank() &&
+                (selectedProfileIds.isNullOrEmpty() || profile.id in selectedProfileIds)
+        }
+        val configured = wanted.mapNotNull { profile ->
+            ClassCueApplication.secretStore.getApiKey(profile.id)
+                .takeIf { it.isNotBlank() }
+                ?.let { keyValue -> profile to keyValue }
+        }
         if (configured.isEmpty()) {
-            val message = "AI 未配置可用的模型与 Key"
-            ClassCueApplication.historyStore.updateAnswer(eventId, message)
-            notifyCue(eventId, result, question, message, settings, onlyAlertOnce = true, status = AnswerStatus.FAILED)
+            val reasons = if (wanted.isEmpty()) {
+                mapOf("设置" to "没有启用任何 AI 模型")
+            } else {
+                wanted.associate { it.model to "还没有填 API Key" }
+            }
+            showAiFailure(eventId, result, question, reasons, manualQuestion, previous, settings)
             finishManualRequestIfIdle(manualQuestion)
             return
         }
 
         if (manualQuestion != null) {
-            val pending = "【本次发送】\n${manualQuestion.trim()}\n\n正在调用 ${configured.joinToString("、") { it.first.model }}…"
+            val pending = AiAnswerText.calling(configured.map { it.first.model }, manualQuestion, previous)
             ClassCueApplication.historyStore.updateAnswer(eventId, pending)
-            notifyCue(eventId, result, question, pending, settings, onlyAlertOnce = true, status = AnswerStatus.CALLING)
+            notifyCue(eventId, result, question, "正在调用 AI…", settings, onlyAlertOnce = true, status = AnswerStatus.CALLING)
         }
         val completed = AtomicInteger(0)
-        val succeeded = AtomicInteger(0)
+        val failures = ConcurrentHashMap<String, String>()
         val lastStreamUpdate = AtomicLong(0L)
+        fun current() = aiGenerations[eventId]?.get() == generation
         configured.forEach { (profile, keyValue) ->
-            scope.launch {
-                try {
-                    val tierLabel = if (profile.tier == AiTier.FAST) "极速" else "强力"
-                    AiAnswerClient().answer(
-                        profile = profile,
-                        systemPrompt = settings.aiSystemPrompt,
-                        apiKey = keyValue,
-                        question = question,
-                        recentContext = recentContext,
-                        onPartial = { partial ->
-                            // Show the answer while it is being written, at most every 0.7 s.
-                            val now = System.currentTimeMillis()
-                            val previous = lastStreamUpdate.get()
-                            if (aiGenerations[eventId]?.get() == generation &&
-                                now - previous >= STREAM_UPDATE_MS &&
-                                lastStreamUpdate.compareAndSet(previous, now)
-                            ) {
-                                val eventAnswers = aiAnswers.computeIfAbsent(eventId) { ConcurrentHashMap() }
-                                synchronized(eventAnswers) {
-                                    if (eventAnswers[profile.id]?.final != true) {
-                                        eventAnswers[profile.id] = ModelAnswer(profile.tier, profile.model, "$tierLabel · 生成中", partial, final = false)
-                                        if (latestCueEventId == eventId) {
-                                            notifyCue(eventId, result, question, combineAnswers(eventAnswers.values, manualQuestion), settings, onlyAlertOnce = true, status = AnswerStatus.STREAMING)
-                                        }
+            aiScope.launch {
+                val outcome = AiAnswerClient().answer(
+                    profile = profile,
+                    systemPrompt = settings.aiSystemPrompt,
+                    apiKey = keyValue,
+                    question = question,
+                    recentContext = recentContext,
+                    onPartial = { partial ->
+                        // Show the answer while it is being written, at most every 0.7 s.
+                        val now = System.currentTimeMillis()
+                        val last = lastStreamUpdate.get()
+                        if (current() && now - last >= STREAM_UPDATE_MS && lastStreamUpdate.compareAndSet(last, now)) {
+                            val answers = aiAnswers.computeIfAbsent(eventId) { ConcurrentHashMap() }
+                            synchronized(answers) {
+                                if (answers[profile.id]?.final != true) {
+                                    answers[profile.id] = AiAnswerText.Answer(profile.tier, profile.model, partial, final = false)
+                                    if (latestCueEventId == eventId) {
+                                        notifyCue(
+                                            eventId, result, question, AiAnswerText.answered(answers.values, manualQuestion),
+                                            settings, onlyAlertOnce = true, status = AnswerStatus.STREAMING
+                                        )
                                     }
                                 }
                             }
                         }
-                    ).onSuccess { answer ->
-                        if (aiGenerations[eventId]?.get() != generation) return@onSuccess
-                        succeeded.incrementAndGet()
-                        val tier = tierLabel
-                        val eventAnswers = aiAnswers.computeIfAbsent(eventId) { ConcurrentHashMap() }
-                        synchronized(eventAnswers) {
-                            val modelAnswer = ModelAnswer(profile.tier, profile.model, tier, answer)
-                            eventAnswers[profile.id] = modelAnswer
-                            val combined = combineAnswers(eventAnswers.values.filter { it.final }, manualQuestion)
-                            ClassCueApplication.historyStore.updateAnswer(eventId, combined)
-                            answeredEvents.add(eventId)
-                            WearEngineBridge.sendAnswer(
-                                context = this@ListenService,
-                                eventId = eventId,
-                                tier = tier,
-                                model = profile.model,
-                                answer = answer,
-                                settings = settings
+                    }
+                )
+                val answers = aiAnswers.computeIfAbsent(eventId) { ConcurrentHashMap() }
+                synchronized(answers) {
+                    if (!current()) return@launch
+                    outcome.onSuccess { answer ->
+                        answers[profile.id] = AiAnswerText.Answer(profile.tier, profile.model, answer)
+                        answeredEvents.add(eventId)
+                        WearEngineBridge.sendAnswer(
+                            context = this@ListenService,
+                            eventId = eventId,
+                            tier = AiAnswerText.label(profile.tier),
+                            model = profile.model,
+                            answer = answer,
+                            settings = settings
+                        )
+                    }.onFailure { error ->
+                        // A partial answer of a model that broke off is not worth keeping.
+                        answers.remove(profile.id)
+                        failures[profile.model] = AiFailure.describe(error)
+                    }
+                    val all = completed.incrementAndGet() == configured.size
+                    val final = answers.values.filter { it.final }
+                    if (final.isNotEmpty()) {
+                        // Reasons are added once it is clear which models did not make it.
+                        val reasons = if (all) failures.toMap() else emptyMap()
+                        ClassCueApplication.historyStore.updateAnswer(eventId, AiAnswerText.answered(final, manualQuestion, reasons))
+                        if (latestCueEventId == eventId) {
+                            notifyCue(
+                                eventId, result, question, AiAnswerText.answered(answers.values, manualQuestion, reasons),
+                                settings, onlyAlertOnce = true, status = if (all) AnswerStatus.DONE else AnswerStatus.STREAMING
                             )
-                            if (latestCueEventId == eventId) {
-                                notifyCue(
-                                    eventId, result, question,
-                                    combineAnswers(eventAnswers.values, manualQuestion),
-                                    settings, onlyAlertOnce = true,
-                                    status = if (eventAnswers.values.all { it.final }) AnswerStatus.DONE else AnswerStatus.STREAMING
-                                )
-                            }
                         }
+                    } else if (all) {
+                        showAiFailure(eventId, result, question, failures.toMap(), manualQuestion, previous, settings)
                     }
-                } finally {
-                    if (completed.incrementAndGet() == configured.size &&
-                        aiGenerations[eventId]?.get() == generation
-                    ) {
-                        aiAnswers.remove(eventId)
-                        aiGenerations.remove(eventId)
-                        if (succeeded.get() == 0) {
-                            val failure = "所有 AI 模型均未能返回答案，请检查接口或网络"
-                            ClassCueApplication.historyStore.updateAnswer(eventId, failure)
-                            if (latestCueEventId == eventId) {
-                                notifyCue(eventId, result, question, failure, settings, onlyAlertOnce = true, status = AnswerStatus.FAILED)
-                            }
-                        }
-                        finishManualRequestIfIdle(manualQuestion)
-                    }
+                    // The number of the request stays: a slower, older one must not pass for the latest.
+                    if (all) aiAnswers.remove(eventId)
                 }
+                if (completed.get() == configured.size) finishManualRequestIfIdle(manualQuestion)
             }
         }
     }
 
-    private fun combineAnswers(answers: Collection<ModelAnswer>, manualQuestion: String?): String {
-        val responses = answers
-            .sortedWith(compareByDescending<ModelAnswer> { it.tier == AiTier.STRONG }.thenBy { it.model })
-            .joinToString("\n\n") { item -> "【${item.tierLabel} · ${item.model}】\n${item.answer.trim()}" }
-        return if (manualQuestion == null) responses else "【本次发送】\n${manualQuestion.trim()}\n\n$responses"
+    /** Saves and shows why there is no answer; [reasons] by model name. */
+    private fun showAiFailure(
+        eventId: Long,
+        result: CueResult,
+        question: String,
+        reasons: Map<String, String>,
+        manualQuestion: String?,
+        previous: String?,
+        settings: AppSettings
+    ) {
+        ClassCueApplication.historyStore.updateAnswer(eventId, AiAnswerText.failed(reasons, manualQuestion, previous))
+        if (latestCueEventId == eventId) {
+            val short = "AI 没有回答：" + (reasons.values.firstOrNull() ?: "原因不明")
+            notifyCue(eventId, result, question, short, settings, onlyAlertOnce = true, status = AnswerStatus.FAILED)
+        }
     }
 
     private fun finishManualRequestIfIdle(manualQuestion: String?) {
@@ -952,14 +955,31 @@ class ListenService : Service() {
         onlyAlertOnce: Boolean = false,
         status: AnswerStatus
     ) {
-        val content = if (answer.isNullOrBlank()) transcript else "$transcript\n\n建议回答：$answer"
+        val answered = status == AnswerStatus.DONE || status == AnswerStatus.STREAMING
+        // The text goes back a minute; the banner has room for one line, and that is the last one.
+        val said = transcript.lineSequence().lastOrNull { it.isNotBlank() } ?: transcript
+        val content = when {
+            answer.isNullOrBlank() -> transcript
+            answered -> "$transcript\n\n建议回答：$answer"
+            else -> "$transcript\n\n$answer"
+        }
         val builder = NotificationCompat.Builder(
             this,
             ClassCueApplication.alertChannelId(settings.phoneVibrationEnabled)
         )
             .setSmallIcon(R.drawable.ic_stat_alert)
             .setContentTitle(cueTitle(result))
-            .setContentText(if (answer.isNullOrBlank()) transcript else "AI 回答已生成，点此查看")
+            .setContentText(
+                when (status) {
+                    AnswerStatus.NONE -> said
+                    AnswerStatus.CALLING -> "正在调用 AI…"
+                    AnswerStatus.STREAMING -> "AI 正在回答，点此查看"
+                    AnswerStatus.DONE -> "AI 回答已生成，点此查看"
+                    // The teacher's words stay readable next to the reason.
+                    AnswerStatus.LIMITED -> "自动 AI 已达上限 · $said"
+                    AnswerStatus.FAILED -> "$answer · $said"
+                }
+            )
             .setStyle(NotificationCompat.BigTextStyle().bigText(content))
             .setContentIntent(openAlertIntent(eventId))
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
@@ -1101,6 +1121,16 @@ class ListenService : Service() {
     }
 
     companion object {
+        /**
+         * AI requests outlive the service, so an answer that arrives after the lesson ended is still
+         * saved. What tells an old request from a new one is therefore shared, too: the answers so
+         * far and the number of the latest request by event, and the alert that is on screen.
+         */
+        private val aiScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val aiAnswers = ConcurrentHashMap<Long, ConcurrentHashMap<String, AiAnswerText.Answer>>()
+        private val aiGenerations = ConcurrentHashMap<Long, AtomicInteger>()
+        @Volatile private var latestCueEventId = 0L
+
         const val ACTION_START = "com.classcue.kexing.START"
         const val ACTION_STOP = "com.classcue.kexing.STOP"
         const val ACTION_TEST_ALERT = "com.classcue.kexing.TEST_ALERT"
@@ -1144,16 +1174,8 @@ class ListenService : Service() {
         CALLING("AI 正在回答 · 极速模型会先显示"),
         STREAMING("AI 正在回答 · 文字逐步显示"),
         LIMITED("自动 AI 已达频率上限 · 可手动重答"),
-        FAILED("AI 回答失败 · 点开检查设置"),
+        FAILED("AI 没有回答 · 点开看原因"),
         DONE("AI 回答已生成 · 点开查看")
     }
 
-    private data class ModelAnswer(
-        val tier: AiTier,
-        val model: String,
-        val tierLabel: String,
-        val answer: String,
-        /** False while the answer is still streaming; only final answers are saved. */
-        val final: Boolean = true
-    )
 }

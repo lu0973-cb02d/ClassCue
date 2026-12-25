@@ -48,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.classcue.kexing.engine.AiAnswerText
 import com.classcue.kexing.engine.CueTitles
 import com.classcue.kexing.model.CueFeedback
 import com.classcue.kexing.model.HistoryEvent
@@ -432,7 +433,7 @@ internal fun EventCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(8.dp))
-                    Text("建议回答", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                    Text(if (AiAnswerText.hasAnswer(event.answer)) "建议回答" else "AI 回答", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
                 }
                 Spacer(Modifier.height(6.dp))
                 SelectionContainer { Text(event.answer) }
