@@ -86,9 +86,9 @@ final class NameCall {
         }
         // "陈思远啊你昨天…": a particle or 同学 may stand between the name and what follows.
         String next = stripFromStart(after, PARTICLES);
-        // "假期 你们打算…", "夏天 同学们…": to everybody, unless it is somebody's group.
-        if (after.startsWith("同学们")) return Kind.MENTIONED;
-        if (!certain && next.startsWith("你们") && !startsWithAny(next, ONES_OWN_GROUP)) return Kind.MENTIONED;
+        // "理想 你们觉得…", "夏天 同学们…": to everybody, unless it is somebody's group.
+        if (!certain && (after.startsWith("同学们")
+                || (next.startsWith("你们") && !startsWithAny(next, ONES_OWN_GROUP)))) return Kind.MENTIONED;
         if (after.startsWith("同学") || startsWithAny(next, ADDRESS_AFTER)) return Kind.ADDRESSED;
         if (endsWithAny(before, ADDRESS_BEFORE)) return Kind.ADDRESSED;
         // "来 思远 这个积分你接着算": called first, then spoken to.

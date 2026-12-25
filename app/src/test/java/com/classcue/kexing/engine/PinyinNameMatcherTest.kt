@@ -104,6 +104,9 @@ class PinyinNameMatcherTest {
         }
         assertTrue(called("张春晓", "春晓你来说一下"))
         assertFalse(called("张春晓", "春晓这首诗表达了什么样的感情"))
+        // Characters that are common in speech, but not a word together.
+        assertTrue(called("王可欣", "可心你来回答"))
+        assertTrue(called("王子涵", "梓涵过来一下"))
         // Everyday words with the sound of a given name.
         listOf(
             "王佳琪" to "假期你们打算干什么", "王佳琪" to "假期同学们注意安全", "孙一鸣" to "就是移民", "黄志强" to "然后是自强",

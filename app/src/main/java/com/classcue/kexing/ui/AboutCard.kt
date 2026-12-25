@@ -70,7 +70,7 @@ internal fun AboutCard(check: suspend (String) -> UpdateChecker.Result = UpdateC
             }
         }
         Text(
-            "只在点“检查更新”时联网，向 GitHub 查询最新版本号，不上传任何内容。",
+            "检查更新只在你点按钮时进行：向 GitHub 查询最新版本号，不上传任何内容。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

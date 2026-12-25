@@ -33,6 +33,11 @@ public final class CueClassifier {
             return -1;
         }
 
+        /** Whether the characters from [start] to [end] are, or belong to, one everyday word: 假期, 寺院. */
+        default boolean isWord(String text, int start, int end) {
+            return false;
+        }
+
         /** [text] without characters that only repeat the sound before them: 孙文文杰 for 孙文杰. */
         default String withoutRepeats(String text) {
             return text;
@@ -115,7 +120,7 @@ public final class CueClassifier {
         if (text.isEmpty()) return CueResult.none(0.0, "没有可分析的文字");
 
         boolean opening = RollCallPhrases.opensRollCall(text);
-        boolean callContext = opening || containsAny(text, ClassroomCueLexicon.CALL_CUES);
+        boolean callContext = opening || RollCallPhrases.containsCallCue(text);
         boolean customContext = containsCustomKeyword(text, config.customKeywords);
 
         Identity identity = matchIdentity(text, config, callContext, sounds);
@@ -210,7 +215,7 @@ public final class CueClassifier {
     public static boolean mentionsIdentity(String rawText, ClassifierConfig config, NameSoundMatcher sounds) {
         String text = normalize(rawText);
         if (text.isEmpty()) return false;
-        boolean callContext = RollCallPhrases.opensRollCall(text) || containsAny(text, ClassroomCueLexicon.CALL_CUES);
+        boolean callContext = RollCallPhrases.opensRollCall(text) || RollCallPhrases.containsCallCue(text);
         Identity identity = matchIdentity(text, config, callContext, sounds);
         if (identity == null) return false;
         return !identity.source.ambiguous() || identity.called() || callContext;
@@ -321,7 +326,7 @@ public final class CueClassifier {
             int end = at + given.length();
             boolean certain = sounds.readsAsName(text, given, at);
             boolean spelled = text.startsWith(given, at);
-            if (!certain && !spelled) continue;
+            if (!spelled && sounds.isWord(text, at, end)) continue;
             NameCall.Kind call = NameCall.of(text, at, end, certain, asks);
             if (call == NameCall.Kind.MENTIONED || !NameCall.startsClause(text, at)) continue;
             IdentitySource source = certain ? IdentitySource.SPOKEN_ALIAS : IdentitySource.WORDLIKE_ALIAS;
@@ -359,7 +364,7 @@ public final class CueClassifier {
 
     /** Returns whether text contains a built-in roll-call or call-on-student expression. */
     public static boolean containsCallCue(String rawText) {
-        return containsAny(normalize(rawText), ClassroomCueLexicon.CALL_CUES);
+        return RollCallPhrases.containsCallCue(normalize(rawText));
     }
 
     private static double thresholdFor(int sensitivity, CueType type) {

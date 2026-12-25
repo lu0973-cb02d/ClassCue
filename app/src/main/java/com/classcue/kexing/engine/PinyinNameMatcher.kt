@@ -45,12 +45,11 @@ class PinyinNameMatcher(
         if (surname !in 1..2) return -1
         val expected = readings(name)?.merged?.take(surname) ?: return -1
         val given = name.drop(surname)
-        val bounds = bounds(text)
         var at = indexOf(text, given, from.coerceAtLeast(0) + surname)
         while (at >= 0) {
             val start = at - surname
             // 是移民 is not 孙一鸣: the rest must not be a word of its own.
-            val word = bounds != null && at + 1 !in bounds && !text.startsWith(given, at)
+            val word = !text.startsWith(given, at) && isWord(text, at, at + given.length)
             val near = expected.withIndex().all { (i, wanted) ->
                 syllables(text[start + i]).map(::fuzzy).any { heard -> wanted.any { nearlySame(heard, it) } }
             }
@@ -59,6 +58,9 @@ class PinyinNameMatcher(
         }
         return -1
     }
+
+    override fun isWord(text: String, start: Int, end: Int): Boolean =
+        bounds(text)?.none { it > start && it < end } ?: false
 
     override fun withoutRepeats(text: String): String = text.filterIndexed { i, c ->
         i == 0 || syllables(c).none { it in syllables(text[i - 1]) }

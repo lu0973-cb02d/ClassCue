@@ -177,6 +177,20 @@ class CueClassifierTest {
         assertFalse(CueClassifier.classify("课件我会让班长发到群里", chen, sounds).shouldAlert())
     }
 
+    /** Not only no roll call: no alert at all. */
+    @Test
+    fun callWordsInsideOtherWordsRaiseNoAlert() {
+        listOf(
+            "重点名词大家要记住", "这个问题先回答到这里", "这个标签到底有什么用", "其实到底是什么原因", "这个变量对应到哪个寄存器",
+            "政策最后落实到哪些方面", "这个极限为什么存在吗", "下一位数字是多少", "现在扫码技术非常普及", "健康检查人数逐年增加",
+            "现在很多人都扫码乘车", "出现故障会马上报数据给服务器", "顾客到店以后先扫码再点餐"
+        ).forEach { assertFalse(it, CueClassifier.classify(it, config(keywords = listOf("点名", "签到", "考勤", "答到"))).shouldAlert()) }
+        // The words themselves still count.
+        listOf("签到了没有", "把签到表传下去每个人写一下", "应到六十二实到多少", "下一位", "新同学来报到", "有人在吗").forEach {
+            assertTrue(it, CueClassifier.containsCallCue(it))
+        }
+    }
+
     @Test
     fun lectureVocabularyIsNotAQuestion() {
         listOf("请大家注意这个公式的适用条件", "请大家把书翻到第三章看一下定义", "同学们觉得这个结论奇怪吧").forEach {
