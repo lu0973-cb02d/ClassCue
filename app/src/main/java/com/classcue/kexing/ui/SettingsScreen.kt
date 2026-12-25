@@ -300,6 +300,7 @@ internal fun SettingsScreen(
                         "本应用用于课堂参与辅助和避免漏听点名，不应在考试、测验或明确禁止电子设备的场景中使用。录音前请遵守学校和课堂规则。"
                     )
                 }
+                item { AboutCard() }
             }
             SettingsSection.IDENTITY -> {
                 item {
