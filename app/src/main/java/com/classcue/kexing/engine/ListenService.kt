@@ -980,9 +980,9 @@ class ListenService : Service() {
                     AnswerStatus.CALLING -> "正在调用 AI…"
                     AnswerStatus.STREAMING -> "AI 正在回答，点此查看"
                     AnswerStatus.DONE -> "AI 回答已生成，点此查看"
-                    // The teacher's words stay readable next to the reason.
-                    AnswerStatus.LIMITED -> "自动 AI 已达上限 · $said"
-                    AnswerStatus.FAILED -> "$answer · $said"
+                    // What the teacher said matters more than why the AI is silent.
+                    AnswerStatus.LIMITED -> "$said · 自动 AI 已达上限"
+                    AnswerStatus.FAILED -> "$said · $answer"
                 }
             )
             .setStyle(NotificationCompat.BigTextStyle().bigText(content))

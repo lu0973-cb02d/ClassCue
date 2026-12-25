@@ -26,6 +26,19 @@ public final class CueClassifier {
         int indexOf(String text, String name, int from);
 
         /**
+         * Like {@link #indexOf}, for a full name whose surname was misheard as a similar syllable:
+         * 张子萱 for 周梓轩.
+         */
+        default int indexOfMisheardSurname(String text, String name, int from) {
+            return -1;
+        }
+
+        /** [text] without characters that only repeat the sound before them: 孙文文杰 for 孙文杰. */
+        default String withoutRepeats(String text) {
+            return text;
+        }
+
+        /**
          * Whether the characters from [start], which sound like [name], can hardly be anything else,
          * so that they count like the name itself: 沉思远 for 陈思远, but not 理想 for 李想.
          */
@@ -44,6 +57,8 @@ public final class CueClassifier {
         EXACT_NAME(0.72, 0.84, 0.90),
         /** Other characters with the same sound that mean nothing else: 沉思远 for 陈思远. */
         SPOKEN_NAME(0.70, 0.82, 0.88),
+        /** The full name with one slip: 张子萱 for 周梓轩, 孙文文杰 for 孙文杰. Counts only on its own. */
+        MISHEARD_NAME(0.0, 0.0, 0.74),
         /** The sound of the name is also an ordinary word: 理想 for 李想. */
         WORDLIKE_NAME(0.62, 0.74, 0.80),
         ALIAS(0.58, 0.74, 0.80),
@@ -223,6 +238,8 @@ public final class CueClassifier {
         }
         if (sounds != null) {
             best = stronger(best, spoken(text, name, false, sounds, asks));
+            best = stronger(best, misheard(text, name, sounds));
+            best = stronger(best, givenName(text, name, sounds, asks));
             for (String item : config.aliases) {
                 best = stronger(best, spoken(text, normalize(item), true, sounds, asks));
             }
@@ -267,6 +284,50 @@ public final class CueClassifier {
         }
         return best;
     }
+
+    /**
+     * The surname is one short syllable and is misheard most often, and a name read out slowly gets a
+     * syllable twice. When nothing else is said, that is near enough; inside a sentence it could be
+     * anybody.
+     */
+    private static Identity misheard(String text, String name, NameSoundMatcher sounds) {
+        String once = sounds.withoutRepeats(text);
+        if (name.length() > GIVEN_NAME_LENGTH && !once.equals(text) && sounds.withoutRepeats(name).equals(name)) {
+            int at = sounds.indexOf(once, name, 0);
+            if (at >= 0 && NameCall.of(once, at, at + name.length(), false, false) == NameCall.Kind.ALONE) {
+                return new Identity(IdentitySource.MISHEARD_NAME, NameCall.Kind.ALONE, false);
+            }
+        }
+        for (int at = sounds.indexOfMisheardSurname(text, name, 0); at >= 0;
+                at = sounds.indexOfMisheardSurname(text, name, at + 1)) {
+            if (NameCall.of(text, at, at + name.length(), false, false) == NameCall.Kind.ALONE) {
+                return new Identity(IdentitySource.MISHEARD_NAME, NameCall.Kind.ALONE, false);
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Teachers call 陈思远 just 思远, and a recognizer sometimes drops the surname. The student need not
+     * enter that as a form of address, but it only counts when somebody is being called, 春晓 is a poem
+     * as well, and when it is not the end of another student's name.
+     */
+    private static Identity givenName(String text, String name, NameSoundMatcher sounds, boolean asks) {
+        if (name.length() <= GIVEN_NAME_LENGTH || name.length() > GIVEN_NAME_LENGTH + 2) return null;
+        String given = name.substring(name.length() - GIVEN_NAME_LENGTH);
+        Identity best = null;
+        for (int at = sounds.indexOf(text, given, 0); at >= 0; at = sounds.indexOf(text, given, at + 1)) {
+            int end = at + given.length();
+            boolean certain = sounds.readsAsName(text, given, at);
+            NameCall.Kind call = NameCall.of(text, at, end, certain, asks);
+            if (call == NameCall.Kind.MENTIONED || !NameCall.startsClause(text, at)) continue;
+            IdentitySource source = certain ? IdentitySource.SPOKEN_ALIAS : IdentitySource.WORDLIKE_ALIAS;
+            best = stronger(best, new Identity(source, call, text.startsWith(given, at)));
+        }
+        return best;
+    }
+
+    private static final int GIVEN_NAME_LENGTH = 2;
 
     /**
      * Speech recognition writes spoken digits as Chinese numerals ("二零二三…"), so a numeric

@@ -73,6 +73,39 @@ class PinyinNameMatcherTest {
         assertTrue(CueClassifier.classify("下一个理想", config("李想"), matcher).shouldAlert())
     }
 
+    /** What the small model wrote for names read out one by one by a synthetic voice. */
+    @Test
+    fun namesReadOutInARollCallAreRecognized() {
+        // Told that they were called, not merely that the teacher asked the class something.
+        fun called(name: String, heard: String) =
+            CueClassifier.classify(heard, config(name), matcher).let { it.shouldAlert() && it.personal }
+        mapOf(
+            "陈思远" to "沉思远", "杨欣怡" to "养心一", "赵子涵" to "罩子汗", "吴佳琪" to "五佳琪", "郭宇航" to "过宇航",
+            "林晓彤" to "您晓彤", "何嘉欣" to "和加薪",
+            // Another reading of the character: 还 is huan, 薄 is bo, 没 is mo.
+            "黄雨桐" to "还与同", "罗文博" to "螺纹薄", "高子墨" to "高职没",
+            // The surname was misheard.
+            "周梓轩" to "张子萱", "孙一鸣" to "三一名", "马思琪" to "那思琪",
+            // Read out slowly: one syllable twice. Or without the surname.
+            "孙文杰" to "孙文文杰", "周雅婷" to "州衙雅婷", "朱梓睿" to "珠子子睿", "黄志强" to "纸强"
+        ).forEach { (name, heard) -> assertTrue("$name / $heard", called(name, heard)) }
+        assertTrue(called("周梓轩", "嗯下一个张子萱来了没有"))
+        // Other people, and lecture words that only end like the name.
+        listOf("陈思远" to "王浩然", "孙一鸣" to "第一名", "周梓轩" to "李子轩", "马思琪" to "王思琪").forEach { (name, heard) ->
+            assertFalse("$name / $heard", called(name, heard))
+        }
+        assertFalse(called("周梓轩", "张子萱上次作业写得很好"))
+        // The given name alone is a call without having been entered as a form of address, too.
+        assertTrue(called("陈思远", "思远你觉得呢"))
+        assertTrue(called("陈思远", "来思远这个积分你接着往下算"))
+        assertTrue(called("陈思远", "你说呢思远"))
+        listOf("王思远", "王思远你来回答一下", "下一个李思远", "请王思远同学上来").forEach {
+            assertFalse("another student: $it", called("陈思远", it))
+        }
+        assertFalse(called("张春晓", "春晓这首诗表达了什么样的感情"))
+        assertFalse(called("陈思远", "思远昨天给我发了邮件"))
+    }
+
     @Test
     fun wordsAreToldFromNames() {
         fun reads(text: String, name: String) = matcher.indexOf(text, name, 0).let { at ->

@@ -95,6 +95,16 @@ final class NameCall {
         return Kind.MENTIONED;
     }
 
+    /**
+     * Whether nothing but fillers stands before [start], or a clause has just ended there. Otherwise the
+     * character before a given name may be somebody else's surname: 王思远 is not 陈思远.
+     */
+    static boolean startsClause(String text, int start) {
+        String before = text.substring(0, start);
+        return stripFromEnd(before, LEADING_FILLERS).isEmpty()
+                || CLAUSE_END.indexOf(before.charAt(before.length() - 1)) >= 0;
+    }
+
     /** After one of these a noun follows, not a call. */
     private static final String NOUN_BEFORE = "的是个种这那有到在为和与对把被比讲叫做成了从向";
 
