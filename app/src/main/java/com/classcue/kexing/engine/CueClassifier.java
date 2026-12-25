@@ -114,8 +114,8 @@ public final class CueClassifier {
     private static CueResult personal(
             String text, ClassifierConfig config, Identity identity, boolean callContext, boolean customContext
     ) {
-        boolean asks = asksSomething(text)
-                || (addressesOne(text) && containsAny(text, ClassroomCueLexicon.TOPIC_NOUNS));
+        boolean asks = !RollCallPhrases.aboutAttendance(text) && (asksSomething(text)
+                || (addressesOne(text) && containsAny(text, ClassroomCueLexicon.TOPIC_NOUNS)));
         // "什么是理想气体" is not a question to 李想. Being called makes the difference.
         boolean question = asks && (!identity.source.ambiguous() || identity.called() || callContext);
 
@@ -343,6 +343,17 @@ public final class CueClassifier {
     /** Returns whether text contains a built-in classroom question/task expression. */
     public static boolean looksLikeQuestion(String rawText) {
         return asksSomething(normalize(rawText));
+    }
+
+    /** Like {@link #looksLikeQuestion}, but not for "李明华怎么没来": nobody is to answer that. */
+    static boolean asksForAnAnswer(String rawText) {
+        String text = normalize(rawText);
+        return asksSomething(text) && !RollCallPhrases.aboutAttendance(text);
+    }
+
+    /** Whether a short sentence only talks about who is there. */
+    static boolean aboutAttendance(String rawText) {
+        return RollCallPhrases.aboutAttendance(normalize(rawText));
     }
 
     private static boolean asksSomething(String text) {

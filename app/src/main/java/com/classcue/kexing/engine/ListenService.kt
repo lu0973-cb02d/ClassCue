@@ -74,7 +74,8 @@ class ListenService : Service() {
     private val transcriberLock = Any()
     private var recognizerRestart: Job? = null
     private val sessionTranscripts = AtomicInteger(0)
-    private val sessionAlerts = AtomicInteger(0)
+    /** Alerts of this lesson by event ID; an answer to one of the lesson before may still come in. */
+    private val sessionEvents: MutableSet<Long> = ConcurrentHashMap.newKeySet()
     private val answeredEvents: MutableSet<Long> = ConcurrentHashMap.newKeySet()
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -82,6 +83,8 @@ class ListenService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         return when (intent?.action) {
             ACTION_STOP -> {
+                // Also while switching courses: then the lesson after this one does not start.
+                nextCourse = null
                 requestStop()
                 START_NOT_STICKY
             }
@@ -151,7 +154,7 @@ class ListenService : Service() {
         autoStopped = false
         sessionRecordingName = null
         sessionTranscripts.set(0)
-        sessionAlerts.set(0)
+        sessionEvents.clear()
         answeredEvents.clear()
         ClassCueRuntime.update {
             SessionState(
@@ -317,6 +320,8 @@ class ListenService : Service() {
     private fun onRecognizerFailed(message: String) {
         if (!running.get() || stopping.get()) return
         recognizerDown = true
+        cueEngine.abandonSentence()
+        earlyEventId = 0L
         val now = System.currentTimeMillis()
         if (now - lastRecognizerFailureAt > RECOGNIZER_STABLE_MS) recognizerFailures = 0
         lastRecognizerFailureAt = now
@@ -502,7 +507,7 @@ class ListenService : Service() {
     private fun postLessonSummary() {
         val course = sessionCourseName.ifBlank { "未命名课程" }
         val minutes = ((System.currentTimeMillis() - sessionStartedAt) / 60_000L).coerceAtLeast(0L)
-        val alerts = sessionAlerts.get()
+        val alerts = sessionEvents.size
         val answered = answeredEvents.size
         val detail = buildString {
             append("《$course》约 ${formatElapsed(minutes * 60_000L)} · ${sessionTranscripts.get()} 句转写 · ")
@@ -747,7 +752,7 @@ class ListenService : Service() {
         )
         latestCueEventId = eventId
         earlyEventId = if (alert.early) eventId else 0L
-        sessionAlerts.incrementAndGet()
+        sessionEvents.add(eventId)
         notifyCue(eventId, result, alert.contextWindow, answer = null, settings, status = AnswerStatus.NONE)
         WearEngineBridge.sendCue(this, eventId, cueTitle(result), alert.contextWindow, settings)
         startAutoAi(eventId, alert, settings)
@@ -888,7 +893,7 @@ class ListenService : Service() {
                     if (!current()) return@launch
                     outcome.onSuccess { answer ->
                         answers[profile.id] = AiAnswerText.Answer(profile.tier, profile.model, answer)
-                        answeredEvents.add(eventId)
+                        if (eventId in sessionEvents) answeredEvents.add(eventId)
                         WearEngineBridge.sendAnswer(
                             context = this@ListenService,
                             eventId = eventId,
