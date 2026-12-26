@@ -1,4 +1,5 @@
 import java.util.Properties
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 
 plugins {
     id("com.android.application")
@@ -130,6 +131,14 @@ android {
                     test.systemProperty("robolectric.dependency.repo.url", it)
                 }
                 project.findProperty("screenshotDir")?.let { test.systemProperty("classcue.screenshotDir", it.toString()) }
+                // Records what the alert rules say now; see AlertBaselineTest.
+                if (project.hasProperty("updateAlertBaseline")) {
+                    test.systemProperty("classcue.alertBaselineDir", file("src/test/resources/alert-baseline").path)
+                    // The files it writes are not known to Gradle, which would skip a second update.
+                    test.outputs.upToDateWhen { false }
+                }
+                // Says in the console and in the CI log what was wrong, not only where.
+                test.testLogging.exceptionFormat = TestExceptionFormat.FULL
             }
         }
     }
