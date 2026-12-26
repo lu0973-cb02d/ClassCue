@@ -48,6 +48,13 @@ class RollCallModelTest {
     }
 
     @Test
+    fun guessingCanBeTurnedOff() {
+        val off = AppSettings(displayName = "陈思远", guessRollCalls = false)
+        for (text in ANNOUNCEMENTS) assertNull(text, alert(text, off))
+        assertEquals(CueType.ROLL_CALL, alert("我们先点个名", off)?.type)
+    }
+
+    @Test
     fun rollCallsAreFoundInEveryMode() {
         for (mode in DetectionMode.entries) {
             assertEquals(CueType.ROLL_CALL, alert(ANNOUNCEMENTS[0], AppSettings(displayName = "陈思远", detectionMode = mode))?.type)

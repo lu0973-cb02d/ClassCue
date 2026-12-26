@@ -28,7 +28,9 @@ class CueEngine(
         val autoAnswerTypes: Set<CueType>,
         val autoAiLimitPer10Min: Int,
         /** Alert from a stable partial result when the evidence is strong (see [onPartial]). */
-        val fastPartialAlerts: Boolean
+        val fastPartialAlerts: Boolean,
+        /** Whether a sentence may alert because it sounds like a roll call as a whole (see [guess]). */
+        val guessRollCalls: Boolean
     ) {
         companion object {
             fun from(settings: AppSettings): Settings = Settings(
@@ -43,7 +45,8 @@ class CueEngine(
                     }
                 } else emptySet(),
                 autoAiLimitPer10Min = settings.aiAutoLimitPer10Min,
-                fastPartialAlerts = settings.fastPartialAlerts
+                fastPartialAlerts = settings.fastPartialAlerts,
+                guessRollCalls = settings.guessRollCalls
             )
         }
     }
@@ -172,6 +175,7 @@ class CueEngine(
      * what the other alerts depend on, so they come exactly as they would without it.
      */
     private fun guess(result: CueResult, text: String, contextWindow: String, now: Long, settings: Settings): Decision {
+        if (!settings.guessRollCalls) return Decision(result, null)
         // A roll call goes on for minutes with "谁没来", "我记一下"; the student knows by then.
         if (now - maxOf(rollCallAlertAt, guessAlertAt) < GUESS_REPEAT_MS) return Decision(result, null)
         val guess = guessOpening(text, settings.classifier)

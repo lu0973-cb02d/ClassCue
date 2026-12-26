@@ -1012,7 +1012,8 @@ class ListenService : Service() {
             .setAutoCancel(true)
             .setOnlyAlertOnce(onlyAlertOnce || !answer.isNullOrBlank())
             .setTimeoutAfter(90_000)
-        if (settings.aiEnabled && settings.aiProfiles.any { it.enabled } &&
+        // There is nothing to answer when a roll call may have started.
+        if (slot == NOTIFICATION_ACTIVE_CUE && settings.aiEnabled && settings.aiProfiles.any { it.enabled } &&
             ClassCueApplication.historyStore.getEvent(eventId) != null
         ) {
             builder.addAction(0, "AI 重答", retryAiIntent(eventId))

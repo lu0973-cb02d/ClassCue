@@ -1,5 +1,5 @@
 # A sixth set by two more authors (English and politics; architecture, painting and clinical practice), who were
-# asked to announce half of the roll calls without 点名, 签到 and 考勤, and to write lecture sentences that are easily
+# asked to announce at least half of the roll calls without 点名, 签到 and 考勤 (they did so in all but four), and to write lecture sentences that are easily
 # mistaken for one. Only measured: tools/roll-call-model does not train on it, and no rule was made from it.
 # Labels as in blind-a.tsv.
 rollcall	来来来我看看今天谁又没来

@@ -94,6 +94,7 @@ class SettingsStore(context: Context) {
         contextBeforeSeconds = prefs.getInt("context_before", 60).coerceIn(30, 120),
         followupWindowSeconds = prefs.getInt("followup_window", 60).coerceIn(30, 120),
         fastPartialAlerts = prefs.getBoolean("fast_partial_alerts", true),
+        guessRollCalls = prefs.getBoolean("guess_roll_calls", true),
         autoStopAfterClass = prefs.getBoolean("auto_stop_after_class", true)
     )
 
@@ -132,6 +133,7 @@ class SettingsStore(context: Context) {
             putInt("context_before", value.contextBeforeSeconds)
             putInt("followup_window", value.followupWindowSeconds)
             putBoolean("fast_partial_alerts", value.fastPartialAlerts)
+            putBoolean("guess_roll_calls", value.guessRollCalls)
             putBoolean("auto_stop_after_class", value.autoStopAfterClass)
         }
     }

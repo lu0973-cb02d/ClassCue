@@ -386,6 +386,12 @@ internal fun SettingsScreen(
                             checked = settings.fastPartialAlerts,
                             onChecked = { enabled -> onUpdateSettings { it.copy(fastPartialAlerts = enabled) } }
                         )
+                        SettingSwitchRow(
+                            title = "按整句判断点名",
+                            subtitle = "没听到“点名”“签到”这类固定说法时，再看整句话像不像在点名，标题会写“可能正在点名”。这类提醒误报多时可以关掉；灵敏度低于 3 时不起作用。",
+                            checked = settings.guessRollCalls,
+                            onChecked = { enabled -> onUpdateSettings { it.copy(guessRollCalls = enabled) } }
+                        )
                         OutlinedTextField(
                             value = keywords,
                             onValueChange = { value -> keywords = value; onUpdateSettings { it.copy(customKeywords = splitTerms(value)) } },

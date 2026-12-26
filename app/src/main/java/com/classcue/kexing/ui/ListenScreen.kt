@@ -3,6 +3,7 @@
 package com.classcue.kexing.ui
 
 import androidx.compose.foundation.lazy.rememberLazyListState
+import com.classcue.kexing.engine.CueClassifier
 import com.classcue.kexing.engine.CueTitles
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.ui.text.style.TextOverflow
@@ -205,7 +206,8 @@ internal fun ListenScreen(
                 item {
                     EventCard(
                         event = event,
-                        canRetry = settings.aiEnabled,
+                        // There is nothing to answer when a roll call may have started.
+                        canRetry = settings.aiEnabled && event.reason != CueClassifier.REASON_LIKELY_OPENING,
                         onRetry = { onRetryEvent(event) },
                         onFeedback = { onEventFeedback(event, it) }
                     )

@@ -86,6 +86,8 @@ data class AppSettings(
      * or student ID with a call cue, or a strong keyword) for two updates in a row.
      */
     val fastPartialAlerts: Boolean = true,
+    /** Alert also when a sentence only sounds like the start of a roll call as a whole; see RollCallModel. */
+    val guessRollCalls: Boolean = true,
     /** Ask after class and end the lesson when nobody answers; see LessonEndPlanner. */
     val autoStopAfterClass: Boolean = true
 ) {

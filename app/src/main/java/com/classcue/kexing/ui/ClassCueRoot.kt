@@ -148,6 +148,8 @@ fun ClassCueRoot(
         if (courseConfirmRequest != null) destination = Destination.LISTEN
     }
     var showAlert by remember { mutableStateOf(false) }
+    /** The alert whose notification was tapped during this lesson. */
+    var tappedAlert by rememberSaveable { mutableStateOf<Long?>(null) }
     LaunchedEffect(openAlertRequest, lessonSummaries.isEmpty()) {
         val id = openAlertRequest ?: return@LaunchedEffect
         val listening = session.phase != SessionPhase.STOPPED
@@ -166,6 +168,7 @@ fun ClassCueRoot(
         } else {
             destination = Destination.LISTEN
             showAlert = current
+            tappedAlert = id
         }
         onConsumeOpenAlertRequest()
     }
@@ -252,7 +255,7 @@ fun ClassCueRoot(
                 },
                 onRequestPermissions = onRequestPermissions,
                 onUpdateSettings = onUpdateSettings,
-                latestEvent = events.firstOrNull(),
+                latestEvent = alertOnListenPage(events, session.startedAt, tappedAlert),
                 interruptedSession = interruptedSession,
                 onDismissInterrupted = onDismissInterrupted,
                 timetable = timetable,
