@@ -7,9 +7,10 @@ import java.util.Locale
 
 /**
  * Measures the alert policy on sentences whose authors had seen neither the rules nor each other's
- * work. The first three sets were later used to find gaps in the rules; `blind-d.tsv` never was, so
- * its numbers are the fairest. The name is also replaced by characters that sound the same, which is
- * how a speech recognizer often spells it. The bounds keep later changes from trading one for another.
+ * work. The first four sets were later used to find gaps in the rules and to train [RollCallModel].
+ * `blind-f.tsv` and `blind-lessons.tsv` never were, so their numbers are the fairest. The name is also
+ * replaced by characters that sound the same, which is how a speech recognizer often spells it. The
+ * bounds keep later changes from trading one for another.
  */
 class BlindCorpusTest {
     private val sounds = icuNameMatcher()
@@ -88,15 +89,29 @@ class BlindCorpusTest {
             SHORT_NAMES.forEach { (name, spelling) ->
                 atMost(if (spelling == WORD) 0.20 else 0.05, "short:$name:$spelling")
             }
-            atMost(0.20, "rollcall")
+            atMost(if (file == "blind-f.tsv") 0.25 else 0.05, "rollcall")
             atMost(0.02, "lecture")
             atMost(0.0, "lecturePersonal")
             atMost(0.10, "lookalike")
         }
     }
 
+    /**
+     * A thousand sentences are one long lesson, so even one in a thousand would be a false alarm in each. Every
+     * sentence is judged on its own: in a real lesson only the first of several within minutes would alert.
+     */
+    @Test
+    fun wholeLessonsAreNotTakenForARollCall() {
+        val sentences = requireNotNull(javaClass.getResourceAsStream("/cue-corpus/blind-lessons.tsv")).bufferedReader(Charsets.UTF_8).readLines()
+            .filter { it.isNotBlank() && !it.startsWith("#") }.map { it.split('\t')[1] }
+        assertTrue("${sentences.size}", sentences.size > 1_000)
+        val wrong = sentences.filter { alert(it)?.type == CueType.ROLL_CALL }
+        println("误报：整节课当成点名 ${wrong.size}/${sentences.size}：${wrong.joinToString("｜")}")
+        assertTrue("$wrong", wrong.size <= 1)
+    }
+
     companion object {
-        private val FILES = listOf("blind-a.tsv", "blind-b.tsv", "blind-c.tsv", "blind-d.tsv")
+        private val FILES = listOf("blind-a.tsv", "blind-b.tsv", "blind-c.tsv", "blind-d.tsv", "blind-f.tsv")
         private const val NAME = "陈思远"
         /** Sounds like 李想, but is an everyday word: it counts only when somebody is clearly being called. */
         private const val WORD = "理想"

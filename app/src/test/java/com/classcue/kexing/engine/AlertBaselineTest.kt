@@ -278,7 +278,7 @@ class AlertBaselineTest {
 
         private const val HEAD = """
             由 AlertBaselineTest 生成，不要手改结果；更新办法见 CONTRIBUTING.md「改提醒规则」。
-            每行：句子、多数写法的结果、例外（结果=哪些写法）。点=宣布点名签到，叫=叫到你，问=向你提问，班=问全班，-=不提醒。
+            每行：句子、多数写法的结果、例外（结果=哪些写法）。点=宣布点名签到，猜=没说到规则认识的话、模型按整句判断像在点名，叫=叫到你，问=向你提问，班=问全班，-=不提醒。
             结果末尾是震动的强弱：强=震三下，中=震两下，弱=轻震两下；各次不一样时按顺序各写一个。
         """
 
@@ -337,7 +337,7 @@ class AlertBaselineTest {
             """
         )
 
-        private val CORPORA = listOf("sentences.tsv", "blind-a.tsv", "blind-b.tsv", "blind-c.tsv", "blind-d.tsv")
+        private val CORPORA = listOf("sentences.tsv", "blind-a.tsv", "blind-b.tsv", "blind-c.tsv", "blind-d.tsv", "blind-f.tsv")
         private val SPELLINGS = listOf("陈思远", "沉思远", "陈思源", "沉四元")
 
         private val SAID = list(

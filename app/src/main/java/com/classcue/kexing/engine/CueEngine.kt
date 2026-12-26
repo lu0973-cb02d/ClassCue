@@ -14,7 +14,10 @@ import kotlin.math.abs
  * Calls are expected from the recognizer thread; every public method is synchronized so the
  * manual AI retry path can read the context from another thread.
  */
-class CueEngine(private val nameSounds: CueClassifier.NameSoundMatcher?) {
+class CueEngine(
+    private val nameSounds: CueClassifier.NameSoundMatcher?,
+    private val guessOpening: (String, ClassifierConfig) -> CueResult = CueClassifier::guessOpening
+) {
 
     data class Settings(
         val classifier: ClassifierConfig,
@@ -82,6 +85,9 @@ class CueEngine(private val nameSounds: CueClassifier.NameSoundMatcher?) {
     private var lastAlertKey = ""
     private var lastAlertType = CueType.NONE
     private var openingAlertAt = NEVER
+    /** The last alert about any roll call, and the last one that was only a guess. */
+    private var rollCallAlertAt = NEVER
+    private var guessAlertAt = NEVER
     private var autoAiLimiter: Pair<Int, SlidingWindowLimiter>? = null
 
     /** Strong-evidence signature seen in the previous partial of the current sentence. */
@@ -106,6 +112,8 @@ class CueEngine(private val nameSounds: CueClassifier.NameSoundMatcher?) {
         lastAlertKey = ""
         lastAlertType = CueType.NONE
         openingAlertAt = NEVER
+        rollCallAlertAt = NEVER
+        guessAlertAt = NEVER
         previousPartialSignature = null
         earlyResult = null
     }
@@ -154,9 +162,22 @@ class CueEngine(private val nameSounds: CueClassifier.NameSoundMatcher?) {
             val whole = if (result.shouldAlert()) result else early
             return Decision(result, null, alert(whole, contextWindow, now, settings, early = false))
         }
-        if (!result.shouldAlert()) return Decision(result, null)
+        if (!result.shouldAlert()) return guess(result, text, contextWindow, now, settings)
         if (isDuplicate(text, result, now, settings)) return Decision(result, null)
         return Decision(result, alert(result, contextWindow, now, settings, early = false))
+    }
+
+    /**
+     * Nothing known was said, but it may sound like the start of a roll call. Such an alert leaves no trace in
+     * what the other alerts depend on, so they come exactly as they would without it.
+     */
+    private fun guess(result: CueResult, text: String, contextWindow: String, now: Long, settings: Settings): Decision {
+        // A roll call goes on for minutes with "谁没来", "我记一下"; the student knows by then.
+        if (now - maxOf(rollCallAlertAt, guessAlertAt) < GUESS_REPEAT_MS) return Decision(result, null)
+        val guess = guessOpening(text, settings.classifier)
+        if (!guess.shouldAlert()) return Decision(result, null)
+        guessAlertAt = now
+        return Decision(guess, Alert(guess, contextWindow, AutoAi.Off, early = false))
     }
 
     /**
@@ -203,6 +224,7 @@ class CueEngine(private val nameSounds: CueClassifier.NameSoundMatcher?) {
         lastAlertKey = dedupeKey(contextWindow.lineSequence().lastOrNull().orEmpty())
         lastAlertType = result.type
         if (opensRollCall(result)) openingAlertAt = now
+        if (result.type == CueType.ROLL_CALL) rollCallAlertAt = now
         val autoAi = if (!early && result.type in settings.autoAnswerTypes) {
             val limiter = limiter(settings.autoAiLimitPer10Min)
             if (limiter.tryAcquire(now)) {
@@ -296,6 +318,8 @@ class CueEngine(private val nameSounds: CueClassifier.NameSoundMatcher?) {
         private const val SENTENCE_MAX_MS = 40_000L
         /** Phrases of one roll call alert once within this time. */
         private const val OPENING_REPEAT_MS = 45_000L
+        /** After an alert about a roll call, nothing that only sounds like one alerts for this long. */
+        private const val GUESS_REPEAT_MS = 180_000L
         private const val NEVER = Long.MIN_VALUE / 2
         private val STARTS_WITH_YOU = Regex("^(?:好|来|那|嗯|对|就|请|行|啊|哎|那个)*你(?!们)")
         const val AI_CONTEXT_LINES = 20

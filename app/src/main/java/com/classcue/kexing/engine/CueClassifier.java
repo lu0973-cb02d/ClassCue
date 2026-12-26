@@ -17,6 +17,12 @@ public final class CueClassifier {
     /** Shown with an alert for a roll call that has started without naming anyone yet. */
     public static final String REASON_ROLL_CALL_OPENING = "老师开始点名或签到";
 
+    /** The same when no known phrase was said and only {@link RollCallModel} recognizes the wording. */
+    public static final String REASON_LIKELY_OPENING = REASON_ROLL_CALL_OPENING + "（按整句的说法判断）";
+
+    /** Score of such an opening: it alerts from the default sensitivity on. */
+    private static final double LIKELY_OPENING = 0.72;
+
     /** Optional sound-alike matcher for names that speech recognition spells with other characters. */
     public interface NameSoundMatcher {
         /**
@@ -104,6 +110,15 @@ public final class CueClassifier {
         boolean called() {
             return call != NameCall.Kind.MENTIONED;
         }
+    }
+
+    /**
+     * A second look at a sentence that {@link #classify} does not alert for: it may still sound like the start
+     * of a roll call as a whole. This can be wrong more often, so it must not take the place of anything else.
+     */
+    public static CueResult guessOpening(String rawText, ClassifierConfig config) {
+        if (!config.detectRollCall || !RollCallModel.opensRollCall(normalize(rawText))) return CueResult.none(0.0, "不像点名");
+        return result(CueType.ROLL_CALL, LIKELY_OPENING, false, config.sensitivity, REASON_LIKELY_OPENING, false);
     }
 
     public static CueResult classify(String rawText, ClassifierConfig config) {

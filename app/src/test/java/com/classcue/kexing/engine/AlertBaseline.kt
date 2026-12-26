@@ -93,7 +93,12 @@ internal class AlertBaseline(
 
         private fun kind(result: CueResult?): String = when (result?.type) {
             null -> NO_ALERT
-            CueType.ROLL_CALL -> if (result.personal) "叫" else "点"
+            CueType.ROLL_CALL -> when {
+                result.personal -> "叫"
+                // Kept apart, or the model could hide that a rule has stopped working.
+                result.reason == CueClassifier.REASON_LIKELY_OPENING -> "猜"
+                else -> "点"
+            }
             CueType.DIRECT_QUESTION -> "问"
             else -> "班"
         }

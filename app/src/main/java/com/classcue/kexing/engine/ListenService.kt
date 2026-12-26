@@ -750,10 +750,17 @@ class ListenService : Service() {
                 courseName = sessionCourseName
             )
         )
-        latestCueEventId = eventId
-        earlyEventId = if (alert.early) eventId else 0L
+        // A guess gets a notification of its own: the alert before it may still wait for its AI answer.
+        val guess = result.reason == CueClassifier.REASON_LIKELY_OPENING
+        if (!guess) {
+            latestCueEventId = eventId
+            earlyEventId = if (alert.early) eventId else 0L
+        }
         sessionEvents.add(eventId)
-        notifyCue(eventId, result, alert.contextWindow, answer = null, settings, status = AnswerStatus.NONE)
+        notifyCue(
+            eventId, result, alert.contextWindow, answer = null, settings, status = AnswerStatus.NONE,
+            slot = if (guess) NOTIFICATION_LIKELY_ROLL_CALL else NOTIFICATION_ACTIVE_CUE
+        )
         WearEngineBridge.sendCue(this, eventId, cueTitle(result), alert.contextWindow, settings)
         startAutoAi(eventId, alert, settings)
     }
@@ -958,7 +965,8 @@ class ListenService : Service() {
         answer: String?,
         settings: AppSettings,
         onlyAlertOnce: Boolean = false,
-        status: AnswerStatus
+        status: AnswerStatus,
+        slot: Int = NOTIFICATION_ACTIVE_CUE
     ) {
         val answered = status == AnswerStatus.DONE || status == AnswerStatus.STREAMING
         // The text goes back a minute; the banner has room for one line, and that is the last one.
@@ -1011,8 +1019,8 @@ class ListenService : Service() {
         }
         val notification = builder.build()
         getSystemService(NotificationManager::class.java)
-            .notify(NOTIFICATION_ACTIVE_CUE, notification)
-        if (running.get()) updateListeningNotification(status.listeningText)
+            .notify(slot, notification)
+        if (running.get() && slot == NOTIFICATION_ACTIVE_CUE) updateListeningNotification(status.listeningText)
     }
 
     private fun cueTitle(result: CueResult): String = CueTitles.of(result.type, result.reason)
@@ -1157,6 +1165,7 @@ class ListenService : Service() {
         const val EXTRA_PROFILE_IDS = "profile_ids"
         private const val NOTIFICATION_LISTENING = 2001
         const val NOTIFICATION_ACTIVE_CUE = 2100
+        private const val NOTIFICATION_LIKELY_ROLL_CALL = 2101
         private const val NOTIFICATION_CAPTURE_PROBLEM = 2200
         private const val CAPTURE_CHECK_INTERVAL_MS = 2_000L
         private const val NOTIFICATION_STORAGE = 2300

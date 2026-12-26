@@ -51,7 +51,27 @@
 
 3. 判断不对就先改规则，对了再更新基线。更新只是把当时的结果记下来，不管对不对。
 
-发布前，看看这一版相对上一版改变了哪些提醒：
+### 按整句判断的小模型
+
+规则没认出的宣布点名，再由 `RollCallModel` 按整句的用词判断，例如“趁还没下课我把人再过一遍”。它只增加提醒，不改变规则已有的结果。每个字词的分数在 `roll-call-model.tsv`，由 `tools/roll-call-model/train.py` 算出，不要手改。
+
+发现它漏报或误报时：
+
+1. 把说法加到 `app/src/test/resources/cue-corpus/training.tsv`，宣布点名标 `rollcall`，其他标 `lecture`。一两句教不会它，同一类说法最好一次加十几句。
+2. 重新训练，约一分钟，需要 Python 和 numpy：
+
+   ```bash
+   python tools/roll-call-model/train.py
+   ```
+
+   报告里每组句子的成绩，都来自没见过这些作者的模型。“整节课误报”最要紧：一节课约一千句，误报千分之一就是每节课多响一次。
+3. 运行 `BlindCorpusTest` 和 `AlertBaselineTest`，看清楚变化，再更新基线。
+
+`blind-f.tsv` 和 `blind-lessons.tsv` 只用来验收。不要拿它们训练，也不要照着里面的句子改规则，否则就不知道新说法认不认得出了。
+
+### 发布前
+
+看看这一版相对上一版改变了哪些提醒：
 
 ```bash
 git diff 上一版的标签 -- app/src/test/resources/alert-baseline
